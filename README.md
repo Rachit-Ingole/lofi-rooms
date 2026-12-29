@@ -39,3 +39,7 @@ Open the address it prints. To try a room with two people on one computer, open 
 2. Put the file in `public/audio`. The limit is 25 MiB per file.
 3. Add it to `shared/playlist.ts` with its exact length in milliseconds. If the length is wrong, songs will cut off early or leave a gap.
 4. Add it to `CREDITS.md`.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). Songs and artwork are listed with their own licences in [CREDITS.md](CREDITS.md).
