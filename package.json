@@ -1,0 +1,31 @@
+{
+  "name": "lofi-rooms",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build && tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "audio:placeholder": "node scripts/make-placeholder-audio.mjs",
+    "deploy": "npm run build && cf deploy --prebuilt"
+  },
+  "dependencies": {
+    "@fontsource/atkinson-hyperlegible": "^6.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "cf": "^1.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

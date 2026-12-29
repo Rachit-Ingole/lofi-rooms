@@ -1,0 +1,163 @@
+import type { Play } from "../shared/playback.ts";
+import {
+  CLOSE,
+  HEARTBEAT,
+  HEARTBEAT_REPLY,
+  type ClientMessage,
+  type Person,
+  type ServerMessage,
+  type Task,
+} from "../shared/protocol.ts";
+
+export interface RoomState {
+  you: number;
+  play: Play;
+  people: Person[];
+  tasks: Task[];
+}
+
+export interface Snapshot {
+  status: "connecting" | "open" | "lost" | "missing" | "full";
+  /** Failed attempts in a row since the last working connection. */
+  failures: number;
+  room: RoomState | null;
+  error: string | null;
+}
+
+const HEARTBEAT_MS = 45_000;
+const REPLY_MS = 10_000;
+const CLOCK_SAMPLES = 5;
+
+/** A private value that lets this browser come back to a room as the same person. */
+function personKey(): string {
+  const saved = localStorage.getItem("lofi-key");
+  if (saved) return saved;
+  const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  localStorage.setItem("lofi-key", key);
+  return key;
+}
+
+export class RoomConnection {
+  private snapshot: Snapshot = { status: "connecting", failures: 0, room: null, error: null };
+  private ws: WebSocket | null = null;
+  private closed = false;
+  private retry?: number;
+  private heartbeat?: number;
+  private replyTimer?: number;
+  private errorTimer?: number;
+  /** Add to performance.now() to get the room's clock. Computer clocks can't be trusted to agree. */
+  private clockOffset: number | null = null;
+  private samples: { trip: number; offset: number }[] = [];
+
+  constructor(
+    private readonly roomId: string,
+    private readonly name: string,
+    private readonly onChange: (snapshot: Snapshot) => void,
+  ) {
+    this.connect();
+    window.addEventListener("online", this.reconnectNow);
+  }
+
+  /** The room's clock in ms, or null until it has been measured. */
+  now = (): number | null => (this.clockOffset === null ? null : performance.now() + this.clockOffset);
+
+  send(message: ClientMessage): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(message));
+  }
+
+  close(): void {
+    this.closed = true;
+    window.removeEventListener("online", this.reconnectNow);
+    this.stopTimers();
+    this.ws?.close();
+  }
+
+  private update(change: Partial<Snapshot>): void {
+    if (this.closed) return;
+    this.snapshot = { ...this.snapshot, ...change };
+    this.onChange(this.snapshot);
+  }
+
+  private connect(): void {
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${scheme}://${location.host}/api/rooms/${this.roomId}/ws`);
+    this.ws = ws;
+
+    ws.onopen = () => {
+      this.samples = [];
+      this.send({ type: "join", key: personKey(), name: this.name });
+      this.askClock();
+      this.heartbeat = window.setInterval(() => {
+        ws.send(HEARTBEAT);
+        clearTimeout(this.replyTimer);
+        this.replyTimer = window.setTimeout(() => this.drop(ws), REPLY_MS);
+      }, HEARTBEAT_MS);
+    };
+    ws.onmessage = (event) => {
+      if (this.ws !== ws) return;
+      if (event.data === HEARTBEAT_REPLY) return clearTimeout(this.replyTimer);
+      this.receive(JSON.parse(event.data) as ServerMessage);
+    };
+    ws.onclose = (event) => {
+      if (event.code === CLOSE.noSuchRoom || event.code === CLOSE.full) {
+        this.stopTimers();
+        this.update({ status: event.code === CLOSE.full ? "full" : "missing" });
+        this.ws = null;
+      } else {
+        this.drop(ws);
+      }
+    };
+  }
+
+  private receive(message: ServerMessage): void {
+    switch (message.type) {
+      case "state": {
+        const { type: _, ...room } = message;
+        this.update({ status: "open", failures: 0, room });
+        break;
+      }
+      case "clock": {
+        // Assume the reply took as long as the question. The quickest trip gives the best estimate.
+        const received = performance.now();
+        const trip = received - message.sentAt;
+        this.samples.push({ trip, offset: message.now - (message.sentAt + trip / 2) });
+        this.clockOffset = this.samples.reduce((a, b) => (b.trip < a.trip ? b : a)).offset;
+        if (this.samples.length < CLOCK_SAMPLES) this.askClock();
+        break;
+      }
+      case "error":
+        clearTimeout(this.errorTimer);
+        this.update({ error: message.message });
+        this.errorTimer = window.setTimeout(() => this.update({ error: null }), 8000);
+        break;
+    }
+  }
+
+  private askClock(): void {
+    this.send({ type: "clock", sentAt: performance.now() });
+  }
+
+  /** Gives up on a connection and tries again, waiting longer after each failure. */
+  private drop(ws: WebSocket): void {
+    if (this.ws !== ws || this.closed) return;
+    this.ws = null;
+    this.stopTimers();
+    ws.close();
+    const failures = this.snapshot.failures + 1;
+    this.update({ status: "lost", failures });
+    const wait = Math.min(30_000, 500 * 2 ** failures) * (0.5 + Math.random() / 2);
+    this.retry = window.setTimeout(() => this.connect(), wait);
+  }
+
+  private reconnectNow = (): void => {
+    if (this.ws || this.closed || this.snapshot.status !== "lost") return;
+    clearTimeout(this.retry);
+    this.connect();
+  };
+
+  private stopTimers(): void {
+    clearTimeout(this.retry);
+    clearInterval(this.heartbeat);
+    clearTimeout(this.replyTimer);
+  }
+}

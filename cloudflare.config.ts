@@ -1,0 +1,18 @@
+import { defineConfig, exports } from "cf/config";
+import * as entrypoint from "./worker/index.ts" with { type: "cf-worker" };
+
+export default defineConfig({
+  worker: {
+    name: "lofi-rooms",
+    entrypoint,
+    compatibilityDate: "2026-12-17",
+    assets: {
+      // Only /api/* runs code. Everything else is a static file, which is free and unlimited.
+      notFoundHandling: "single-page-application",
+      runWorkerFirst: ["/api/*"],
+    },
+    exports: {
+      Room: exports.durableObject({ storage: "sqlite" }),
+    },
+  },
+});
