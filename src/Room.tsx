@@ -10,6 +10,8 @@ import { RoomPlayer, type PlayerView } from "./player.ts";
 import type { Scene } from "./scenes/scenes.ts";
 import { Hotspots, type Beat } from "./scenes/Stage.tsx";
 import { useIdle } from "./useIdle.ts";
+import { VoiceButton, VoicePanel } from "./voice/VoicePanel.tsx";
+import { VoiceChat, type VoiceView } from "./voice/voice.ts";
 
 interface RoomProps {
   id: string;
@@ -62,6 +64,9 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
   const [player, setPlayer] = useState<PlayerView | null>(null);
   const connection = useRef<RoomConnection | null>(null);
   const audio = useRef<RoomPlayer | null>(null);
+  const chat = useRef<VoiceChat | null>(null);
+  const [voice, setVoice] = useState<VoiceView | null>(null);
+  const [voiceOpen, setVoiceOpen] = useState(true);
   const [tasksOpen, setTasksOpen] = useState(() => window.innerWidth > 760);
 
   useEffect(() => {
@@ -69,8 +74,10 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
     const sound = new RoomPlayer(live.now, setPlayer);
     connection.current = live;
     audio.current = sound;
-    if (import.meta.env.DEV) Object.assign(window, { lofiPlayer: sound });
+    chat.current = new VoiceChat(live, setVoice);
+    if (import.meta.env.DEV) Object.assign(window, { lofiPlayer: sound, lofiVoice: chat.current });
     return () => {
+      chat.current?.close();
       live.close();
       sound.close();
     };
@@ -82,6 +89,14 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
   useEffect(() => {
     if (play) audio.current?.setPlay(play);
   }, [play]);
+
+  const roomState = snapshot?.room ?? null;
+  useEffect(() => chat.current?.sync(roomState), [roomState]);
+
+  // Something needs saying, such as a microphone that was unplugged.
+  useEffect(() => {
+    if (voice?.notice) setVoiceOpen(true);
+  }, [voice?.notice]);
 
   // Works out the beat from the room's clock, so everyone's capybara nods together.
   const playing = player?.playing === true && player.ready;
@@ -122,35 +137,36 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
   const others = room.people.filter((p) => p.id !== room.you).sort((a, b) => Number(b.here) - Number(a.here));
   const tasksOf = (person: RoomPerson) => room.tasks.filter((t) => t.person === person.id);
   const send = connection.current!;
+  const problem = !online ? (snapshot.failures > 3 ? unreachable() : "Connection lost. Reconnecting…") : (snapshot.error ?? (voice?.status === "out" ? voice.notice : null));
+  const voiceProps = { chat: chat.current, view: voice, people: room.people, open: voiceOpen, onOpen: setVoiceOpen };
 
   return (
     <main className="room" data-idle={idle || undefined}>
       <Hotspots scene={scene} />
-      {(snapshot.error || !online) && (
-        <p className="notice" role="alert">
-          {!online ? (snapshot.failures > 3 ? unreachable() : "Connection lost. Reconnecting…") : snapshot.error}
-        </p>
-      )}
+      {problem && <p className="notice" role="alert">{problem}</p>}
 
-      {tasksOpen && <section className="people" aria-label="People and tasks">
-        {me && (
-          <Person person={me} tasks={tasksOf(me)} you>
-            <Tasks
-              tasks={tasksOf(me)}
-              disabled={!online}
-              onTick={(task) => send.send({ type: "tick", id: task.id, done: !task.done })}
-              onRemove={(task) => send.send({ type: "remove", id: task.id })}
-            />
-            <AddTask disabled={!online} onAdd={(text) => send.send({ type: "add", text })} />
-          </Person>
-        )}
-        {others.map((person) => (
-          <Person key={person.id} person={person} tasks={tasksOf(person)}>
-            <Tasks tasks={tasksOf(person)} />
-          </Person>
-        ))}
-        {others.length === 0 && <p className="quiet">Just you so far. Press Invite and send the link to a friend.</p>}
-      </section>}
+      <div className="tops">
+        <VoicePanel {...voiceProps} you={room.you} />
+        {tasksOpen && <section className="people" aria-label="People and tasks">
+          {me && (
+            <Person person={me} tasks={tasksOf(me)} you>
+              <Tasks
+                tasks={tasksOf(me)}
+                disabled={!online}
+                onTick={(task) => send.send({ type: "tick", id: task.id, done: !task.done })}
+                onRemove={(task) => send.send({ type: "remove", id: task.id })}
+              />
+              <AddTask disabled={!online} onAdd={(text) => send.send({ type: "add", text })} />
+            </Person>
+          )}
+          {others.map((person) => (
+            <Person key={person.id} person={person} tasks={tasksOf(person)}>
+              <Tasks tasks={tasksOf(person)} />
+            </Person>
+          ))}
+          {others.length === 0 && <p className="quiet">Just you so far. Press Invite and send the link to a friend.</p>}
+        </section>}
+      </div>
 
       <Dock
         view={player}
@@ -167,6 +183,7 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
         onPause={() => audio.current?.stop()}
         onSkip={() => send.send({ type: "skip", from: room.play.startedAt })}
         onVolume={(v) => audio.current?.setVolume(v)}
+        voice={<VoiceButton {...voiceProps} online={online} />}
       />
     </main>
   );

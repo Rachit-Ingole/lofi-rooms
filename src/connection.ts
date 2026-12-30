@@ -24,6 +24,15 @@ export interface Snapshot {
   error: string | null;
 }
 
+/** The parts of the connection that voice needs to hear about. */
+export interface VoiceEvents {
+  /** Connected or reconnected. The room has forgotten that this browser was in voice. */
+  opened(): void;
+  lost(): void;
+  signal(from: string, data: string): void;
+  ended(reason: "full" | "moved"): void;
+}
+
 const HEARTBEAT_MS = 45_000;
 const REPLY_MS = 10_000;
 const CLOCK_SAMPLES = 5;
@@ -38,6 +47,7 @@ function personKey(): string {
 }
 
 export class RoomConnection {
+  voice: VoiceEvents | null = null;
   private snapshot: Snapshot = { status: "connecting", failures: 0, room: null, error: null };
   private ws: WebSocket | null = null;
   private closed = false;
@@ -86,6 +96,7 @@ export class RoomConnection {
     ws.onopen = () => {
       this.samples = [];
       this.send({ type: "join", key: personKey(), name: this.name });
+      this.voice?.opened();
       this.askClock();
       this.heartbeat = window.setInterval(() => {
         ws.send(HEARTBEAT);
@@ -125,6 +136,12 @@ export class RoomConnection {
         if (this.samples.length < CLOCK_SAMPLES) this.askClock();
         break;
       }
+      case "signal":
+        this.voice?.signal(message.from, message.data);
+        break;
+      case "voice-end":
+        this.voice?.ended(message.reason);
+        break;
       case "error":
         clearTimeout(this.errorTimer);
         this.update({ error: message.message });
@@ -145,6 +162,7 @@ export class RoomConnection {
     ws.close();
     const failures = this.snapshot.failures + 1;
     this.update({ status: "lost", failures });
+    this.voice?.lost();
     const wait = Math.min(30_000, 500 * 2 ** failures) * (0.5 + Math.random() / 2);
     this.retry = window.setTimeout(() => this.connect(), wait);
   }

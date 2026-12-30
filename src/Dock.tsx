@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { PLAYLIST } from "../shared/playlist.ts";
 import { mixer, useLevels } from "./ambience/mixer.ts";
 import { SOUND_IDS, SOUND_NAMES, type SoundId } from "./ambience/sounds.ts";
+import { DockButton, Icon } from "./Icon.tsx";
 import type { PlayerView } from "./player.ts";
 import { SCENES, type Scene } from "./scenes/scenes.ts";
 
@@ -17,10 +18,11 @@ interface DockProps {
   onPause: () => void;
   onSkip: () => void;
   onVolume: (volume: number) => void;
+  voice: ReactNode;
 }
 
 export function Dock(props: DockProps) {
-  const { view, online, tasksLeft, tasksOpen, onTasks, scene, onScene, onPlay, onPause, onSkip, onVolume } = props;
+  const { view, online, tasksLeft, tasksOpen, onTasks, scene, onScene, onPlay, onPause, onSkip, onVolume, voice } = props;
   const levels = useLevels();
   const track = view?.track == null ? null : PLAYLIST[view.track]!;
   const loading = !view?.ready;
@@ -43,6 +45,7 @@ export function Dock(props: DockProps) {
           </DockButton>
         </div>
         <div className="apps">
+          {voice}
           <DockButton label="Sounds" popover="sounds" on={SOUND_IDS.some((id) => levels[id] > 0)}>
             <path d="M6 4v7M6 15v5M12 4v2M12 10v10M18 4v9M18 17v3M3.5 13h5M9.5 8h5M15.5 15h5" />
           </DockButton>
@@ -51,7 +54,7 @@ export function Dock(props: DockProps) {
               <path d="M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h.01" />
             </DockButton>
           )}
-          <DockButton label="Tasks" onClick={onTasks} on={tasksOpen} pressed={tasksOpen} badge={tasksLeft}>
+          <DockButton label="Tasks" onClick={onTasks} on={tasksOpen} pressed={tasksOpen} badge={tasksLeft} badgeText={`${tasksLeft} left`}>
             <path d="M4 6.5l1.5 1.5L8 5M4 16.5l1.5 1.5L8 15M12 7h8M12 17h8" />
           </DockButton>
           <Invite />
@@ -84,21 +87,6 @@ export function Dock(props: DockProps) {
   );
 }
 
-function Icon({ children, fill }: { children: ReactNode; fill?: boolean }) {
-  return <svg viewBox="0 0 24 24" aria-hidden="true" className={fill ? "icon solid" : "icon"}>{children}</svg>;
-}
-
-function DockButton(props: { label: string; children: ReactNode; onClick?: () => void; disabled?: boolean; popover?: string; on?: boolean; pressed?: boolean; badge?: number }) {
-  const { label, children, onClick, disabled, popover, on, pressed, badge } = props;
-  return (
-    <button className="app" data-on={on || undefined} onClick={onClick} disabled={disabled} popoverTarget={popover} aria-pressed={pressed} aria-label={badge ? `${label}, ${badge} left` : label}>
-      <Icon>{children}</Icon>
-      {badge ? <b aria-hidden="true">{badge}</b> : null}
-      <span aria-hidden="true">{label}</span>
-    </button>
-  );
-}
-
 function Invite() {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   async function copy() {
@@ -113,7 +101,7 @@ function Invite() {
   const label = state === "copied" ? "Link copied" : state === "failed" ? "Copy the address" : "Invite";
   return (
     <DockButton label={label} onClick={copy}>
-      <path d="M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 19.5c0-3.3 2.700-5.5 6-5.5s6 2.2 6 5.5M18.5 8v6M15.5 11h6" />
+      <path d="M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M18.5 8v6M15.5 11h6" />
     </DockButton>
   );
 }

@@ -19,6 +19,10 @@ test.each([
   JSON.stringify({ type: "tick", id: "1", done: true }),
   JSON.stringify({ type: "tick", id: 1, done: "yes" }),
   JSON.stringify({ type: "skip", from: null }),
+  JSON.stringify({ type: "voice" }),
+  JSON.stringify({ type: "voice", voice: { session: "nope", speaker: "a".repeat(16), muted: false, deafened: false } }),
+  JSON.stringify({ type: "signal", to: "nope", data: "" }),
+  JSON.stringify({ type: "add", text: "ok", padding: "x".repeat(3000) }),
 ])("rejects %s", (raw) => {
   expect(parseClientMessage(raw)).toBeNull();
 });

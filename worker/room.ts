@@ -11,12 +11,14 @@ import {
   type Person,
   type ServerMessage,
   type Task,
+  type Voice,
 } from "../shared/protocol.ts";
 
 /** Kept on each connection so it survives hibernation. */
 interface Attachment {
   person: number;
   joinedAt: number;
+  voice: Voice | null;
 }
 
 /** A connection with no heartbeat for this long is treated as gone. */
@@ -24,6 +26,9 @@ const STALE_MS = 150_000;
 /** Each connection may send a burst of this many messages, refilled at this rate. */
 const BURST = 20;
 const PER_SECOND = 2;
+/** Joining a voice chat takes several messages per person already in it, so those are counted apart. */
+const SIGNAL_BURST = 100;
+const SIGNALS_PER_SECOND = 10;
 
 /**
  * One study room. It uses hibernating WebSockets and no timers, so an idle room costs nothing,
@@ -33,6 +38,7 @@ export class Room extends DurableObject {
   private sql = this.ctx.storage.sql;
   private created: boolean;
   private allowance = new WeakMap<WebSocket, { left: number; at: number }>();
+  private signalAllowance = new WeakMap<WebSocket, { left: number; at: number }>();
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
@@ -67,9 +73,15 @@ export class Room extends DurableObject {
   }
 
   override async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    if (typeof raw !== "string" || raw.length > LIMITS.messageBytes) return;
-    if (!this.spend(ws)) return this.send(ws, { type: "error", message: "That was a lot at once. Wait a few seconds." });
+    if (typeof raw !== "string" || raw.length > LIMITS.signalBytes) return;
     const message = parseClientMessage(raw);
+    if (message?.type === "signal") {
+      if (this.spend(ws, this.signalAllowance, SIGNAL_BURST, SIGNALS_PER_SECOND)) this.signal(ws, message.to, message.data);
+      return;
+    }
+    if (!this.spend(ws, this.allowance, BURST, PER_SECOND)) {
+      return this.send(ws, { type: "error", message: "That was a lot at once. Wait a few seconds." });
+    }
     if (!message) return this.send(ws, { type: "error", message: "The room didn't understand that." });
 
     try {
@@ -100,6 +112,9 @@ export class Room extends DurableObject {
     if (me === undefined) return;
 
     switch (message.type) {
+      case "voice":
+        if (!this.setVoice(ws, message.voice)) return;
+        break;
       case "add": {
         const { n } = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM tasks WHERE person = ?", me).one();
         if (n >= LIMITS.tasksPerPerson) {
@@ -138,8 +153,39 @@ export class Room extends DurableObject {
     } else if (known!.name !== name) {
       this.sql.exec("UPDATE people SET name = ? WHERE id = ?", name, person);
     }
-    ws.serializeAttachment({ person, joinedAt: Date.now() } satisfies Attachment);
+    ws.serializeAttachment({ person, joinedAt: Date.now(), voice: null } satisfies Attachment);
     this.broadcast();
+  }
+
+  /** Puts this connection in or out of voice. Returns false when nothing changed for the others. */
+  private setVoice(ws: WebSocket, voice: Voice | null): boolean {
+    const info = this.attachment(ws)!;
+    if (voice) {
+      const others = this.live().filter((c) => c.ws !== ws && c.info.voice);
+      if (others.some((c) => c.info.person !== info.person && c.info.voice!.session === voice.session)) return false;
+      const inVoice = new Set(others.map((c) => c.info.person));
+      inVoice.delete(info.person);
+      if (inVoice.size >= LIMITS.voice) {
+        this.send(ws, { type: "voice-end", reason: "full" });
+        return false;
+      }
+      // One person speaks from one place. The newest tab wins.
+      for (const c of others) {
+        if (c.info.person !== info.person) continue;
+        c.ws.serializeAttachment({ ...c.info, voice: null } satisfies Attachment);
+        this.send(c.ws, { type: "voice-end", reason: "moved" });
+      }
+    }
+    ws.serializeAttachment({ ...info, voice } satisfies Attachment);
+    return true;
+  }
+
+  /** Hands a call setup message to one other browser. Both ends must be in voice. */
+  private signal(ws: WebSocket, to: string, data: string): void {
+    const from = this.attachment(ws)?.voice?.session;
+    if (!from) return;
+    const target = this.live().find((c) => c.ws !== ws && c.info.voice?.session === to);
+    if (target) this.send(target.ws, { type: "signal", from, data });
   }
 
   private leave(ws: WebSocket): void {
@@ -147,7 +193,7 @@ export class Room extends DurableObject {
     ws.serializeAttachment(null);
     if (me === undefined) return;
     // Forget people who leave nothing behind. Those with tasks stay listed as away.
-    if (!this.here().has(me)) {
+    if (!this.live().some((c) => c.info.person === me)) {
       this.sql.exec("DELETE FROM people WHERE id = ? AND NOT EXISTS (SELECT 1 FROM tasks WHERE person = ?)", me, me);
     }
     this.broadcast();
@@ -162,20 +208,20 @@ export class Room extends DurableObject {
     return ws.deserializeAttachment() as Attachment | null;
   }
 
-  /** The people with a live connection. One person may have several tabs open. */
-  private here(): Set<number> {
-    const here = new Set<number>();
-    for (const ws of this.ctx.getWebSockets()) {
+  /** Connections that have joined and still answer. One person may have several tabs open. */
+  private live(): { ws: WebSocket; info: Attachment }[] {
+    return this.ctx.getWebSockets().flatMap((ws) => {
       const info = this.attachment(ws);
-      if (!info) continue;
+      if (!info) return [];
       const lastSeen = Math.max(info.joinedAt, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0);
-      if (Date.now() - lastSeen < STALE_MS) here.add(info.person);
-    }
-    return here;
+      return Date.now() - lastSeen < STALE_MS ? [{ ws, info }] : [];
+    });
   }
 
   private broadcast(): void {
-    const here = this.here();
+    const live = this.live();
+    const here = new Set(live.map((c) => c.info.person));
+    const voices = new Map(live.flatMap((c) => (c.info.voice ? [[c.info.person, c.info.voice] as const] : [])));
     const tasks: Task[] = this.sql
       .exec<{ id: number; person: number; text: string; done: number }>("SELECT id, person, text, done FROM tasks ORDER BY id")
       .toArray()
@@ -185,7 +231,7 @@ export class Room extends DurableObject {
       .exec<{ id: number; name: string }>("SELECT id, name FROM people ORDER BY id")
       .toArray()
       .filter((p) => here.has(p.id) || withTasks.has(p.id))
-      .map((p) => ({ ...p, here: here.has(p.id) }));
+      .map((p) => ({ ...p, here: here.has(p.id), voice: voices.get(p.id) ?? null }));
     const play = this.play();
     for (const ws of this.ctx.getWebSockets()) {
       const you = this.attachment(ws)?.person;
@@ -201,11 +247,11 @@ export class Room extends DurableObject {
     }
   }
 
-  private spend(ws: WebSocket): boolean {
+  private spend(ws: WebSocket, allowance: typeof this.allowance, burst: number, perSecond: number): boolean {
     const now = Date.now();
-    const last = this.allowance.get(ws) ?? { left: BURST, at: now };
-    const left = Math.min(BURST, last.left + ((now - last.at) / 1000) * PER_SECOND);
-    this.allowance.set(ws, { left: left >= 1 ? left - 1 : left, at: now });
+    const last = allowance.get(ws) ?? { left: burst, at: now };
+    const left = Math.min(burst, last.left + ((now - last.at) / 1000) * perSecond);
+    allowance.set(ws, { left: left >= 1 ? left - 1 : left, at: now });
     return left >= 1;
   }
 }

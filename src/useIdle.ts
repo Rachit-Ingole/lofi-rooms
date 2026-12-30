@@ -15,7 +15,7 @@ export function useIdle(enabled: boolean): boolean {
     };
     const rest = () => {
       const typing = document.activeElement instanceof HTMLInputElement && document.activeElement.value !== "" && document.activeElement.type === "text";
-      if (typing || document.querySelector(":popover-open, .dock :focus-visible")) wake();
+      if (typing || document.querySelector(":popover-open, dialog[open], .dock :focus-visible")) wake();
       else setIdle(true);
     };
     const events = ["pointermove", "pointerdown", "keydown", "focusin"] as const;
