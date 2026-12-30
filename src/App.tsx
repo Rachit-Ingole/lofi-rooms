@@ -1,53 +1,52 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { ROOM_ID } from "../shared/protocol.ts";
 import { resetTime } from "./limits.ts";
 import { Room } from "./Room.tsx";
-import { Scene } from "./Scene.tsx";
+import { savedScene, type Scene } from "./scenes/scenes.ts";
+import { Stage, type Beat } from "./scenes/Stage.tsx";
 
 export function App() {
   const id = location.pathname.match(/^\/r\/([^/]+)\/?$/)?.[1];
+  const [scene, setScene] = useState(savedScene);
+  const [beat, setBeat] = useState<Beat | null>(null);
+  function pick(next: Scene) {
+    localStorage.setItem("lofi-scene", next.id);
+    setScene(next);
+  }
   return (
-    <>
-      <Scene />
-      {id === undefined ? <Home /> : ROOM_ID.test(id) ? <Room id={id} /> : <MissingRoom />}
-    </>
+    <div style={{ "--accent": scene.accent } as CSSProperties}>
+      <Stage scene={scene} beat={beat} />
+      {id === undefined ? <Home /> : ROOM_ID.test(id) ? <Room id={id} scene={scene} onScene={pick} onBeat={setBeat} /> : <MissingRoom />}
+    </div>
   );
 }
 
 function Home() {
-  const { create, busy, error } = useCreateRoom();
   return (
-    <main className="center">
-      <div className="sheet">
+    <main className="cover">
+      <div className="card">
         <h1>Lofi Rooms</h1>
-        <p>Study with friends. Everyone hears the same song at the same moment and sees each other’s tasks.</p>
-        <button className="primary" onClick={create} disabled={busy}>
-          {busy ? "Creating the room…" : "Create a room"}
-        </button>
-        {error && <p role="alert" className="alert">{error}</p>}
-        <p className="quiet">No account needed. Joining a friend? Open the link they sent you.</p>
+        <p>Study with friends. Same song, same moment, and everyone’s tasks in view.</p>
+        <CreateRoom />
+        <p className="quiet">No account needed. If a friend sent you a link, just open it.</p>
       </div>
     </main>
   );
 }
 
 export function MissingRoom() {
-  const { create, busy, error } = useCreateRoom();
   return (
-    <main className="center">
-      <div className="sheet">
+    <main className="cover">
+      <div className="card">
         <h1>This room doesn’t exist</h1>
         <p>Check the link with whoever sent it, or start a room of your own.</p>
-        <button className="primary" onClick={create} disabled={busy}>
-          {busy ? "Creating the room…" : "Create a room"}
-        </button>
-        {error && <p role="alert" className="alert">{error}</p>}
+        <CreateRoom />
       </div>
     </main>
   );
 }
 
-function useCreateRoom() {
+function CreateRoom() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -69,5 +68,12 @@ function useCreateRoom() {
     }
   }
 
-  return { create, busy, error };
+  return (
+    <>
+      <button className="primary" onClick={create} disabled={busy}>
+        {busy ? "Creating the room…" : "Create a room"}
+      </button>
+      {error && <p role="alert" className="alert">{error}</p>}
+    </>
+  );
 }

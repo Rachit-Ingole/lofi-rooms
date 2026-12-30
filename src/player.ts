@@ -3,6 +3,8 @@ import { PLAYLIST } from "../shared/playlist.ts";
 
 export interface PlayerView {
   track: number | null;
+  /** When the song began, on the room's clock. */
+  startedAt: number | null;
   /** The song has downloaded, so pressing play works straight away. */
   ready: boolean;
   playing: boolean;
@@ -32,7 +34,7 @@ export class RoomPlayer {
   private current: Play | null = null;
   private wanted = false;
   private settleUntil = 0;
-  private view: PlayerView = { track: null, ready: false, playing: false, failed: false };
+  private view: PlayerView = { track: null, startedAt: null, ready: false, playing: false, failed: false };
   private timer: number;
   private closed = false;
 
@@ -98,6 +100,7 @@ export class RoomPlayer {
     }
     this.show({
       track,
+      startedAt,
       ready: url !== undefined,
       playing: this.wanted,
       failed: this.files.get(track)?.retryAt !== undefined,
@@ -155,6 +158,7 @@ export class RoomPlayer {
     const old = this.view;
     if (
       old.track === view.track &&
+      old.startedAt === view.startedAt &&
       old.ready === view.ready &&
       old.playing === view.playing &&
       old.failed === view.failed

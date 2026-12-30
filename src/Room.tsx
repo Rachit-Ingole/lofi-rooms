@@ -1,16 +1,29 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PLAYLIST } from "../shared/playlist.ts";
-import { LIMITS, type Person, type Task } from "../shared/protocol.ts";
+import { LIMITS, type Person as RoomPerson, type Task } from "../shared/protocol.ts";
+import { mixer } from "./ambience/mixer.ts";
 import { MissingRoom } from "./App.tsx";
 import { RoomConnection, type Snapshot } from "./connection.ts";
+import { Dock } from "./Dock.tsx";
 import { resetTime } from "./limits.ts";
 import { RoomPlayer, type PlayerView } from "./player.ts";
+import type { Scene } from "./scenes/scenes.ts";
+import { Hotspots, type Beat } from "./scenes/Stage.tsx";
+import { useIdle } from "./useIdle.ts";
 
-export function Room({ id }: { id: string }) {
+interface RoomProps {
+  id: string;
+  scene: Scene;
+  onScene: (scene: Scene) => void;
+  onBeat: (beat: Beat | null) => void;
+}
+
+export function Room(props: RoomProps) {
+  const { id } = props;
   // Reloading the page goes straight back in; opening a new room asks for a name first.
   const joinedKey = `lofi-joined-${id}`;
   const [name, setName] = useState(() => sessionStorage.getItem(joinedKey));
-  if (name) return <LiveRoom id={id} name={name} />;
+  if (name) return <LiveRoom {...props} name={name} />;
   return (
     <NameForm
       onJoin={(value) => {
@@ -26,9 +39,9 @@ function NameForm({ onJoin }: { onJoin: (name: string) => void }) {
   const [name, setName] = useState(() => localStorage.getItem("lofi-name") ?? "");
   const clean = name.replace(/\s+/g, " ").trim();
   return (
-    <main className="center">
+    <main className="cover">
       <form
-        className="sheet"
+        className="card"
         onSubmit={(event) => {
           event.preventDefault();
           if (clean) onJoin(clean);
@@ -44,11 +57,12 @@ function NameForm({ onJoin }: { onJoin: (name: string) => void }) {
   );
 }
 
-function LiveRoom({ id, name }: { id: string; name: string }) {
+function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: string }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [player, setPlayer] = useState<PlayerView | null>(null);
   const connection = useRef<RoomConnection | null>(null);
   const audio = useRef<RoomPlayer | null>(null);
+  const [tasksOpen, setTasksOpen] = useState(() => window.innerWidth > 760);
 
   useEffect(() => {
     const live = new RoomConnection(id, name, setSnapshot);
@@ -62,16 +76,28 @@ function LiveRoom({ id, name }: { id: string; name: string }) {
     };
   }, [id, name]);
 
+  const idle = useIdle(player?.playing === true && snapshot?.status === "open");
+
   const play = snapshot?.room?.play;
   useEffect(() => {
     if (play) audio.current?.setPlay(play);
   }, [play]);
 
+  // Works out the beat from the room's clock, so everyone's capybara nods together.
+  const playing = player?.playing === true && player.ready;
+  const songStart = player?.startedAt ?? null;
+  const bpm = player?.track == null ? null : PLAYLIST[player.track]!.bpm;
+  useEffect(() => {
+    const now = connection.current?.now();
+    onBeat(playing && bpm && songStart !== null && now != null ? { seconds: 60 / bpm, from: (performance.now() - (now - songStart)) / 1000 } : null);
+  }, [playing, bpm, songStart, onBeat]);
+  useEffect(() => () => onBeat(null), [onBeat]);
+
   if (snapshot?.status === "missing") return <MissingRoom />;
   if (snapshot?.status === "full") {
     return (
-      <main className="center">
-        <div className="sheet">
+      <main className="cover">
+        <div className="card">
           <h1>This room is full</h1>
           <p>A room holds {LIMITS.peopleHere} people at once. Reload the page to try again when someone leaves.</p>
         </div>
@@ -82,8 +108,8 @@ function LiveRoom({ id, name }: { id: string; name: string }) {
   const room = snapshot?.room;
   if (!room) {
     return (
-      <main className="center">
-        <div className="sheet" role="status">
+      <main className="cover">
+        <div className="card" role="status">
           <h1>Joining the room…</h1>
           {snapshot && snapshot.failures > 1 && <p>{unreachable()}</p>}
         </div>
@@ -94,25 +120,21 @@ function LiveRoom({ id, name }: { id: string; name: string }) {
   const online = snapshot.status === "open";
   const me = room.people.find((p) => p.id === room.you);
   const others = room.people.filter((p) => p.id !== room.you).sort((a, b) => Number(b.here) - Number(a.here));
-  const tasksOf = (person: Person) => room.tasks.filter((t) => t.person === person.id);
+  const tasksOf = (person: RoomPerson) => room.tasks.filter((t) => t.person === person.id);
   const send = connection.current!;
 
   return (
-    <main className="room">
-      <header>
-        <h1>Lofi Rooms</h1>
-        <CopyLink />
-      </header>
-
+    <main className="room" data-idle={idle || undefined}>
+      <Hotspots scene={scene} />
       {(snapshot.error || !online) && (
         <p className="notice" role="alert">
           {!online ? (snapshot.failures > 3 ? unreachable() : "Connection lost. Reconnecting…") : snapshot.error}
         </p>
       )}
 
-      <section className="people" aria-label="People and tasks">
+      {tasksOpen && <section className="people" aria-label="People and tasks">
         {me && (
-          <Card person={me} you>
+          <Person person={me} tasks={tasksOf(me)} you>
             <Tasks
               tasks={tasksOf(me)}
               disabled={!online}
@@ -120,23 +142,31 @@ function LiveRoom({ id, name }: { id: string; name: string }) {
               onRemove={(task) => send.send({ type: "remove", id: task.id })}
             />
             <AddTask disabled={!online} onAdd={(text) => send.send({ type: "add", text })} />
-          </Card>
+          </Person>
         )}
         {others.map((person) => (
-          <Card key={person.id} person={person}>
+          <Person key={person.id} person={person} tasks={tasksOf(person)}>
             <Tasks tasks={tasksOf(person)} />
-          </Card>
+          </Person>
         ))}
-        {others.length === 0 && <p className="alone">It’s just you so far. Copy the room link and send it to a friend.</p>}
-      </section>
+        {others.length === 0 && <p className="quiet">Just you so far. Press Invite and send the link to a friend.</p>}
+      </section>}
 
-      <PlayerBar
+      <Dock
         view={player}
-        canSkip={online}
-        onStart={() => audio.current?.start()}
-        onStop={() => audio.current?.stop()}
-        onVolume={(v) => audio.current?.setVolume(v)}
+        online={online}
+        tasksLeft={me ? tasksOf(me).filter((t) => !t.done).length : 0}
+        tasksOpen={tasksOpen}
+        onTasks={() => setTasksOpen(!tasksOpen)}
+        scene={scene}
+        onScene={onScene}
+        onPlay={() => {
+          audio.current?.start();
+          mixer.start();
+        }}
+        onPause={() => audio.current?.stop()}
         onSkip={() => send.send({ type: "skip", from: room.play.startedAt })}
+        onVolume={(v) => audio.current?.setVolume(v)}
       />
     </main>
   );
@@ -146,29 +176,18 @@ function unreachable(): string {
   return `The room can’t be reached. Still trying. If this lasts, the site has probably hit its free daily limit, which resets at ${resetTime()}.`;
 }
 
-function CopyLink() {
-  const [copied, setCopied] = useState(false);
-  const [failed, setFailed] = useState(false);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(location.href);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setFailed(true);
-    }
-  }
-  if (failed) return <input className="link" readOnly value={location.href} onFocus={(e) => e.target.select()} aria-label="Room link" autoFocus />;
-  return <button onClick={copy} aria-live="polite">{copied ? "Link copied" : "Copy room link"}</button>;
-}
-
-function Card({ person, you, children }: { person: Person; you?: boolean; children: React.ReactNode }) {
+function Person(props: { person: RoomPerson; tasks: Task[]; you?: boolean; children: React.ReactNode }) {
+  const { person, tasks, you, children } = props;
+  const done = tasks.filter((t) => t.done).length;
   return (
-    <article className={person.here ? "card" : "card away"}>
+    <article className={person.here ? undefined : "away"}>
       <h2>
-        {person.name}
-        {you && <span> (you)</span>}
-        {!person.here && <span> (away)</span>}
+        <span>
+          {person.name}
+          {you && <small> you</small>}
+          {!person.here && <small> away</small>}
+        </span>
+        {tasks.length > 0 && <small aria-label={`${done} of ${tasks.length} done`}>{done}/{tasks.length}</small>}
       </h2>
       {children}
     </article>
@@ -207,44 +226,8 @@ function AddTask({ disabled, onAdd }: { disabled: boolean; onAdd: (text: string)
   }
   return (
     <form className="add" onSubmit={submit}>
-      <input value={text} onChange={(e) => setText(e.target.value)} maxLength={LIMITS.task} placeholder="What are you working on?" aria-label="New task" />
-      <button disabled={disabled || !text.trim()}>Add</button>
+      <input value={text} onChange={(e) => setText(e.target.value)} maxLength={LIMITS.task} placeholder="Add a task" aria-label="New task" enterKeyHint="done" />
+      {text.trim() && <button disabled={disabled}>Add</button>}
     </form>
-  );
-}
-
-function PlayerBar(props: {
-  view: PlayerView | null;
-  canSkip: boolean;
-  onStart: () => void;
-  onStop: () => void;
-  onSkip: () => void;
-  onVolume: (volume: number) => void;
-}) {
-  const { view, canSkip, onStart, onStop, onSkip, onVolume } = props;
-  const [volume, setVolume] = useState(1);
-  const track = view?.track == null ? null : PLAYLIST[view.track]!;
-  const waiting = !view?.ready;
-  return (
-    <footer className="player" aria-label="Music">
-      <button className="primary" onClick={view?.playing ? onStop : onStart} disabled={waiting && !view?.playing}>
-        {view?.playing ? "Pause" : waiting ? "Loading…" : "Play"}
-      </button>
-      <div className="song">
-        <strong>{track?.title ?? "Finding the song"}</strong>
-        <span>{view?.failed ? "The song didn’t download. Trying again." : track?.artist}</span>
-      </div>
-      <button onClick={onSkip} disabled={!canSkip}>Skip for everyone</button>
-      <label className="volume">
-        Volume
-        <input
-          type="range" min="0" max="1" step="0.01" value={volume}
-          onChange={(e) => {
-            setVolume(e.target.valueAsNumber);
-            onVolume(e.target.valueAsNumber);
-          }}
-        />
-      </label>
-    </footer>
   );
 }

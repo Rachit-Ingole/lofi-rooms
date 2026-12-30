@@ -1,0 +1,28 @@
+.stage { position: fixed; inset: 0; overflow: hidden; background: #15162a; }
+/* Fills the window like a cover image. --focus is the part of the picture to keep in view. */
+.frame { --w: max(100vw, 177.78dvh); position: absolute; width: var(--w); height: calc(var(--w) * 0.5625); left: calc((100vw - var(--w)) * var(--focus, 0.5)); top: calc((100dvh - var(--w) * 0.5625) * 0.7); background-size: 100% 100%; }
+@media (max-aspect-ratio: 1/1) { .frame { --focus: 0.46; } }
+.painting, .painting canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.painting { opacity: 0; transition: opacity 0.8s; }
+[data-shown] .painting { opacity: 1; }
+
+/* The robot vacuum follows the floor, so it moves along a slight slope. */
+.robot { position: absolute; inset: 0; transform: translate(23.5%, 88.6%); transition: transform 4s ease-in-out; pointer-events: none; }
+.robot img { position: absolute; width: 6.6%; translate: -50% -100%; filter: brightness(0.72) saturate(0.95) drop-shadow(0 0.4vw 0.35vw rgb(8 6 20 / 0.6)); }
+.robot.on { animation: tour 44s infinite linear; }
+.robot.on img { animation: turn 44s infinite linear, hum 0.35s infinite linear; }
+@keyframes tour { 0%, 3%, 97%, 100% { transform: translate(23.5%, 88.6%); } 47%, 52% { transform: translate(72%, 84.2%) scale(0.95); } }
+@keyframes turn { 0%, 47% { scale: 1 1; } 49.5% { scale: 0.75 1; } 52%, 97% { scale: -1 1; } 98.5% { scale: 0.75 1; } 100% { scale: 1 1; } }
+@keyframes hum { 50% { margin-top: 1px; } }
+
+.spots { pointer-events: none; transition: opacity 0.5s; }
+.spot { position: absolute; width: 44px; height: 44px; margin: -22px; padding: 0; pointer-events: auto; }
+.spot::before { content: ""; position: absolute; inset: 11px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 10px rgb(10 8 24 / 0.55); opacity: 0.85; transition: scale 0.15s, border-color 0.15s, background-color 0.15s; }
+.spot:hover::before { scale: 1.2; opacity: 1; }
+.spot[aria-pressed="true"]::before { border-color: var(--accent); background: rgb(255 183 101 / 0.28); }
+.spot span { position: absolute; bottom: calc(100% + 2px); left: 50%; translate: -50% 0; padding: 7px 16px; border-radius: 10px; background: rgb(20 18 32 / 0.92); font-size: 1rem; opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+.spot:is(:hover, :focus-visible) { z-index: 1; }
+.spot:is(:hover, :focus-visible) span { opacity: 1; }
+[data-idle] .spots { opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) { .robot, .robot img { animation: none !important; } }

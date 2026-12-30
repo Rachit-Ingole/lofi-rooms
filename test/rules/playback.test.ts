@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { playAt } from "../../shared/playback.ts";
 import { PLAYLIST } from "../../shared/playlist.ts";
 
-const three = [10_000, 20_000, 30_000].map((durationMs) => ({ title: "", artist: "", file: "", durationMs }));
+const three = [10_000, 20_000, 30_000].map((durationMs) => ({ title: "", artist: "", file: "", durationMs, bpm: 80 }));
 
 describe("playAt", () => {
   test("stays on the song until it ends", () => {

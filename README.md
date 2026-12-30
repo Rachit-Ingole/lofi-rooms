@@ -31,14 +31,29 @@ Open the address it prints. To try a room with two people on one computer, open 
 - `shared/playback.ts` works out which song is on, and since when. The room and every browser use the same function.
 - `src/player.ts` keeps the music in sync. It downloads each song whole before playing it, because Cloudflare's static files can't be started from the middle.
 - `src/connection.ts` keeps the live connection open and measures the room's clock.
-- `src/Scene.tsx` is the artwork.
+- `art/` builds the scene in 3D with Blender, in code. Each light in the room is rendered as its own layer.
+- `src/scenes/` puts those layers back together in the browser, which is how the lights can flicker, the rain can run down the glass and the plants can sway.
+- `src/ambience/` makes the background sounds in the browser, so there are no recordings to download. Each person has their own mix.
+- `src/Dock.tsx` is the floating bar with its sound and scene panels.
 
 ## Changing the music
 
 1. Check the licence at its source. Only use CC0 or public domain tracks.
 2. Put the file in `public/audio`. The limit is 25 MiB per file.
 3. Add it to `shared/playlist.ts` with its exact length in milliseconds. If the length is wrong, songs will cut off early or leave a gap.
-4. Add it to `CREDITS.md`.
+4. Give its speed as `bpm`, so the capybara nods in time.
+5. Add it to `CREDITS.md`.
+
+## Changing the art
+
+You need Blender 5.1, and Python with `numpy`, `opencv-python` and `pillow`.
+
+1. Change the room in `art/study.py`, the view in `art/city.py` or the vacuum in `art/robot.py`. The shared parts, such as plants, books and pillows, are in `art/kit.py`.
+2. Try it at a small size: `sh art/preview.sh study out 960 10`. The last two numbers are the width and the quality.
+3. Render all three at full size into one folder: `study` and `city` at 1920, `robot` at 480.
+4. Run `python art/pack.py out` to make the files in `public/scenes/study`.
+
+If you move something, its position in `src/scenes/scenes.ts` and at the top of `src/scenes/study/shader.ts` may need to follow. The render prints the new positions as `ANCHOR` lines.
 
 ## Licence
 
