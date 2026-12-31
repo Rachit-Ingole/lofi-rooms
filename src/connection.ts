@@ -8,12 +8,14 @@ import {
   type ServerMessage,
   type Task,
 } from "../shared/protocol.ts";
+import type { Levels } from "../shared/sounds.ts";
 
 export interface RoomState {
   you: number;
   play: Play;
   people: Person[];
   tasks: Task[];
+  sounds: Levels;
 }
 
 export interface Snapshot {
@@ -130,9 +132,11 @@ export class RoomConnection {
       case "clock": {
         // Assume the reply took as long as the question. The quickest trip gives the best estimate.
         const received = performance.now();
+        const first = this.clockOffset === null;
         const trip = received - message.sentAt;
         this.samples.push({ trip, offset: message.now - (message.sentAt + trip / 2) });
         this.clockOffset = this.samples.reduce((a, b) => (b.trip < a.trip ? b : a)).offset;
+        if (first) this.update({}); // Clocks can be shown now
         if (this.samples.length < CLOCK_SAMPLES) this.askClock();
         break;
       }

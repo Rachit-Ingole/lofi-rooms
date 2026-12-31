@@ -1,6 +1,6 @@
 # Lofi Rooms
 
-Study rooms on the web. Friends open the same link, hear the same moment of the same song, and see each other's tasks.
+Study rooms on the web. Friends open the same link, hear the same moment of the same song, and see each other's tasks, timers and breaks.
 
 Runs on Cloudflare's free plan.
 
@@ -27,14 +27,15 @@ Open the address it prints. To try a room with two people on one computer, open 
 
 ## How it works
 
-- `worker/room.ts` is the room. Each room is its own Durable Object, which stores the tasks and when the current song started. It sleeps when nobody is doing anything.
+- `worker/room.ts` is the room. Each room is its own Durable Object, which stores the tasks, timers, background sound levels and when the current song started. It sleeps when nobody is doing anything.
 - `shared/playback.ts` works out which song is on, and since when. The room and every browser use the same function.
 - `src/player.ts` keeps the music in sync. It downloads each song whole before playing it, because Cloudflare's static files can't be started from the middle.
 - `src/voice/` is the voice chat. Voices go straight from browser to browser (WebRTC), so they cost nothing to run. The room only passes on the messages that set up each call. Up to 8 people can be in voice at once.
 - `src/connection.ts` keeps the live connection open and measures the room's clock.
 - `art/` builds the scene in 3D with Blender, in code. Each light in the room is rendered as its own layer.
 - `src/scenes/` puts those layers back together in the browser, which is how the lights can flicker, the rain can run down the glass and the plants can sway.
-- `src/ambience/` makes the background sounds in the browser, so there are no recordings to download. Each person has their own mix.
+- `src/ambience/` makes the background sounds in the browser, so there are no recordings to download. The room shares which ones are on and how loud, and each person has their own overall volume.
+- `src/People.tsx` is the list of people and their tasks, and `src/Timer.tsx` is the timer, stopwatch and break status.
 - `src/Dock.tsx` is the floating bar with its sound and scene panels.
 
 ## Changing the music

@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import type { Focus } from "../shared/focus.ts";
 import { playAt, type Play } from "../shared/playback.ts";
 import { PLAYLIST } from "../shared/playlist.ts";
 import {
@@ -13,6 +14,7 @@ import {
   type Task,
   type Voice,
 } from "../shared/protocol.ts";
+import { fillLevels, FIRST_LEVELS, type Levels } from "../shared/sounds.ts";
 
 /** Kept on each connection so it survives hibernation. */
 interface Attachment {
@@ -43,6 +45,7 @@ export class Room extends DurableObject {
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
     this.created = this.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'room'").toArray().length > 0;
+    if (this.created) this.upgrade();
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(HEARTBEAT, HEARTBEAT_REPLY));
   }
 
@@ -55,8 +58,17 @@ export class Room extends DurableObject {
         "CREATE TABLE tasks (id INTEGER PRIMARY KEY, person INTEGER NOT NULL, text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0)",
       );
       this.sql.exec("INSERT INTO room VALUES (0, ?)", Date.now());
+      this.upgrade();
     });
     this.created = true;
+  }
+
+  /** Adds what newer versions of the site need, so rooms made earlier keep working. */
+  private upgrade(): void {
+    if (this.sql.exec("SELECT 1 FROM pragma_table_info('room') WHERE name = 'sounds'").toArray().length > 0) return;
+    this.sql.exec("ALTER TABLE tasks ADD COLUMN note TEXT NOT NULL DEFAULT ''");
+    this.sql.exec("ALTER TABLE people ADD COLUMN focus TEXT"); // Null means working, with no clock
+    this.sql.exec(`ALTER TABLE room ADD COLUMN sounds TEXT NOT NULL DEFAULT '${JSON.stringify(FIRST_LEVELS)}'`);
   }
 
   override async fetch(_request: Request): Promise<Response> {
@@ -123,10 +135,22 @@ export class Room extends DurableObject {
         this.sql.exec("INSERT INTO tasks (person, text) VALUES (?, ?)", me, message.text);
         break;
       }
-      // Both check the owner, so people can only change their own tasks.
+      // These check the owner, so people can only change their own tasks.
       case "tick":
         this.sql.exec("UPDATE tasks SET done = ? WHERE id = ? AND person = ?", message.done ? 1 : 0, message.id, me);
         break;
+      case "note":
+        this.sql.exec("UPDATE tasks SET note = ? WHERE id = ? AND person = ?", message.note, message.id, me);
+        break;
+      case "sound":
+        this.sql.exec("UPDATE room SET sounds = ?", JSON.stringify({ ...this.sounds(), [message.id]: message.level }));
+        break;
+      case "focus": {
+        const { phase, clock } = message;
+        const focus: Focus = { phase, clock: clock && { length: clock.length, spent: clock.spent, startedAt: clock.running ? Date.now() : null } };
+        this.sql.exec("UPDATE people SET focus = ? WHERE id = ?", phase === "working" && !clock ? null : JSON.stringify(focus), me);
+        break;
+      }
       case "remove":
         this.sql.exec("DELETE FROM tasks WHERE id = ? AND person = ?", message.id, me);
         break;
@@ -146,7 +170,7 @@ export class Room extends DurableObject {
     let person = known?.id;
     if (person === undefined) {
       const { n } = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM people").one();
-      if (n >= LIMITS.peopleSaved) return ws.close(CLOSE.full, "This room is full");
+      if (n >= LIMITS.peopleSaved && !this.forgetSomeone()) return ws.close(CLOSE.full, "This room is full");
       person = this.sql
         .exec<{ id: number }>("INSERT INTO people (key, name) VALUES (?, ?) RETURNING id", key, name)
         .one().id;
@@ -192,11 +216,27 @@ export class Room extends DurableObject {
     const me = this.attachment(ws)?.person;
     ws.serializeAttachment(null);
     if (me === undefined) return;
-    // Forget people who leave nothing behind. Those with tasks stay listed as away.
+    // Forget people who leave nothing behind. Those with tasks stay listed as away, and a clock survives a reload.
     if (!this.live().some((c) => c.info.person === me)) {
-      this.sql.exec("DELETE FROM people WHERE id = ? AND NOT EXISTS (SELECT 1 FROM tasks WHERE person = ?)", me, me);
+      this.sql.exec("DELETE FROM people WHERE id = ? AND focus IS NULL AND NOT EXISTS (SELECT 1 FROM tasks WHERE person = ?)", me, me);
     }
     this.broadcast();
+  }
+
+  /** Makes space by dropping someone who left without tasks. */
+  private forgetSomeone(): boolean {
+    const here = new Set(this.live().map((c) => c.info.person));
+    const gone = this.sql
+      .exec<{ id: number }>("SELECT id FROM people WHERE NOT EXISTS (SELECT 1 FROM tasks WHERE person = people.id) ORDER BY id")
+      .toArray()
+      .find((p) => !here.has(p.id));
+    if (gone) this.sql.exec("DELETE FROM people WHERE id = ?", gone.id);
+    return gone !== undefined;
+  }
+
+  private sounds(): Levels {
+    const { sounds } = this.sql.exec<{ sounds: string }>("SELECT sounds FROM room").one();
+    return fillLevels(JSON.parse(sounds) as Partial<Levels>);
   }
 
   private play(): Play {
@@ -223,19 +263,26 @@ export class Room extends DurableObject {
     const here = new Set(live.map((c) => c.info.person));
     const voices = new Map(live.flatMap((c) => (c.info.voice ? [[c.info.person, c.info.voice] as const] : [])));
     const tasks: Task[] = this.sql
-      .exec<{ id: number; person: number; text: string; done: number }>("SELECT id, person, text, done FROM tasks ORDER BY id")
+      .exec<{ id: number; person: number; text: string; note: string; done: number }>("SELECT id, person, text, note, done FROM tasks ORDER BY id")
       .toArray()
       .map((t) => ({ ...t, done: t.done === 1 }));
     const withTasks = new Set(tasks.map((t) => t.person));
     const people: Person[] = this.sql
-      .exec<{ id: number; name: string }>("SELECT id, name FROM people ORDER BY id")
+      .exec<{ id: number; name: string; focus: string | null }>("SELECT id, name, focus FROM people ORDER BY id")
       .toArray()
       .filter((p) => here.has(p.id) || withTasks.has(p.id))
-      .map((p) => ({ ...p, here: here.has(p.id), voice: voices.get(p.id) ?? null }));
+      .map(({ id, name, focus }) => ({
+        id,
+        name,
+        here: here.has(id),
+        voice: voices.get(id) ?? null,
+        focus: focus ? (JSON.parse(focus) as Focus) : { phase: "working", clock: null },
+      }));
     const play = this.play();
+    const sounds = this.sounds();
     for (const ws of this.ctx.getWebSockets()) {
       const you = this.attachment(ws)?.person;
-      if (you !== undefined) this.send(ws, { type: "state", you, play, people, tasks });
+      if (you !== undefined) this.send(ws, { type: "state", you, play, people, tasks, sounds });
     }
   }
 

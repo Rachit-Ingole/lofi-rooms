@@ -1,8 +1,8 @@
+import { SOUND_IDS, type SoundId } from "../../shared/sounds.ts";
+
 // Every background sound is made here from noise and simple tones, so there are no recordings to license.
 // Each one is a loop with no audible join: noise is cross-faded, and single hits wrap past the end.
 
-export const SOUND_IDS = ["rain", "thunder", "keyboard", "vacuum", "purr", "vinyl", "train"] as const;
-export type SoundId = (typeof SOUND_IDS)[number];
 
 export const SOUND_NAMES: Record<SoundId, string> = {
   rain: "Rain",

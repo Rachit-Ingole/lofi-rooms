@@ -1,4 +1,4 @@
-import type { SoundId } from "../ambience/sounds.ts";
+import type { SoundId } from "../../shared/sounds.ts";
 
 export interface Scene {
   id: string;

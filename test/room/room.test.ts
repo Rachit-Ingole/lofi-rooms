@@ -70,6 +70,55 @@ describe("a room", () => {
     await ana.sees((s) => s.people.length === 1);
   });
 
+  test("shares background sounds with everyone, and with people who come later", async () => {
+    const room = await createRoom();
+    const ana = await Friend.connect(room, "Ana");
+    const ben = await Friend.connect(room, "Ben");
+    expect(ben.state!.sounds).toMatchObject({ rain: 0.4, train: 0 });
+    ana.send({ type: "sound", id: "train", level: 0.7 });
+    ben.send({ type: "sound", id: "rain", level: 0 });
+    await ana.sees((s) => s.sounds.train === 0.7 && s.sounds.rain === 0);
+    const mira = await Friend.connect(room, "Mira");
+    expect(mira.state!.sounds).toEqual(ana.state!.sounds);
+  });
+
+  test("shows a note next to a task, which only its owner can change", async () => {
+    const room = await createRoom();
+    const ana = await Friend.connect(room, "Ana");
+    const ben = await Friend.connect(room, "Ben");
+    ana.send({ type: "add", text: "Essay" });
+    const id = (await ana.sees((s) => s.tasks.length === 1)).tasks[0]!.id;
+    expect(ana.state!.tasks[0]!.note).toBe("");
+    ana.send({ type: "note", id, note: "due Friday" });
+    await ben.sees((s) => s.tasks[0]!.note === "due Friday");
+    ben.send({ type: "note", id, note: "hacked" });
+    ben.send({ type: "add", text: "Marker" });
+    expect((await ana.sees((s) => s.tasks.length === 2)).tasks[0]!.note).toBe("due Friday");
+  });
+
+  test("shows everyone's status and clock, and keeps them when someone reloads", async () => {
+    const room = await createRoom();
+    const key = crypto.randomUUID();
+    const ana = await Friend.connect(room, "Ana", key);
+    const ben = await Friend.connect(room, "Ben");
+    const you = ana.state!.you;
+    const focusOf = (friend: Friend) => friend.state!.people.find((p) => p.id === you)?.focus;
+    expect(focusOf(ben)).toEqual({ phase: "working", clock: null });
+
+    const before = Date.now();
+    ana.send({ type: "focus", phase: "break", clock: { length: 300_000, spent: 1000, running: true } });
+    await ben.sees(() => focusOf(ben)?.phase === "break");
+    const { clock } = focusOf(ben)!;
+    expect(clock).toMatchObject({ length: 300_000, spent: 1000 });
+    expect(clock!.startedAt).toBeGreaterThanOrEqual(before);
+
+    ana.leave();
+    await ben.sees((s) => s.people.length === 1);
+    const again = await Friend.connect(room, "Ana", key);
+    expect(again.state!.you).toBe(you);
+    expect(focusOf(again)).toEqual({ phase: "break", clock });
+  });
+
   test("never sends out anyone's private key", async () => {
     const room = await createRoom();
     const key = crypto.randomUUID();

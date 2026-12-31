@@ -1,8 +1,11 @@
+import { LONGEST_COUNT, LONGEST_TIMER, MINUTE, type Focus, type FocusChange } from "./focus.ts";
 import type { Play } from "./playback.ts";
+import { isSoundId, type Levels, type SoundId } from "./sounds.ts";
 
 export const LIMITS = {
   name: 24,
   task: 140,
+  note: 80,
   tasksPerPerson: 30,
   peopleHere: 25,
   peopleSaved: 200,
@@ -37,12 +40,15 @@ export interface Person {
   here: boolean;
   /** Null when they aren't in voice. */
   voice: Voice | null;
+  focus: Focus;
 }
 
 export interface Task {
   id: number;
   person: number;
   text: string;
+  /** A short extra line from its owner, or empty. */
+  note: string;
   done: boolean;
 }
 
@@ -52,7 +58,11 @@ export type ClientMessage =
   | { type: "clock"; sentAt: number }
   | { type: "add"; text: string }
   | { type: "tick"; id: number; done: boolean }
+  | { type: "note"; id: number; note: string }
   | { type: "remove"; id: number }
+  /** Turns a background sound up, down or off for everyone. */
+  | { type: "sound"; id: SoundId; level: number }
+  | ({ type: "focus" } & FocusChange)
   /** `from` is the startedAt of the song being skipped, so two people skipping at once skip one song. */
   | { type: "skip"; from: number }
   /** Joins voice, or updates mute and deafen. */
@@ -61,7 +71,7 @@ export type ClientMessage =
   | { type: "signal"; to: string; data: string };
 
 export type ServerMessage =
-  | { type: "state"; you: number; play: Play; people: Person[]; tasks: Task[] }
+  | { type: "state"; you: number; play: Play; people: Person[]; tasks: Task[]; sounds: Levels }
   | { type: "clock"; sentAt: number; now: number }
   | { type: "signal"; from: string; data: string }
   /** The room took this browser out of voice. */
@@ -73,6 +83,8 @@ function text(value: unknown, max: number): string | null {
   const clean = value.replace(/\s+/g, " ").trim();
   return clean.length > 0 && clean.length <= max ? clean : null;
 }
+
+const within = (value: unknown, min: number, max: number): value is number => typeof value === "number" && value >= min && value <= max;
 
 const shortId = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{16}$/.test(value);
 
@@ -103,6 +115,21 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         : null;
     case "remove":
       return Number.isSafeInteger(m.id) ? { type: "remove", id: m.id as number } : null;
+    case "note": {
+      const note = m.note === "" ? "" : text(m.note, LIMITS.note);
+      return Number.isSafeInteger(m.id) && note !== null ? { type: "note", id: m.id as number, note } : null;
+    }
+    case "sound":
+      return isSoundId(m.id) && within(m.level, 0, 1) ? { type: "sound", id: m.id, level: Math.round(m.level * 100) / 100 } : null;
+    case "focus": {
+      const { phase, clock } = m;
+      if (phase !== "working" && phase !== "break") return null;
+      if (clock === null) return { type: "focus", phase, clock };
+      const c = clock as Record<string, unknown> | undefined;
+      if (typeof c !== "object" || typeof c.running !== "boolean" || !within(c.spent, 0, LONGEST_COUNT)) return null;
+      if (c.length !== null && !within(c.length, MINUTE, LONGEST_TIMER)) return null;
+      return { type: "focus", phase, clock: { length: c.length, spent: c.spent, running: c.running } };
+    }
     case "skip":
       return Number.isFinite(m.from) ? { type: "skip", from: m.from as number } : null;
     case "clock":

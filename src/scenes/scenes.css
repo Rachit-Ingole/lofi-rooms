@@ -16,13 +16,27 @@
 @keyframes hum { 50% { margin-top: 1px; } }
 
 .spots { pointer-events: none; transition: opacity 0.5s; }
-.spot { position: absolute; width: 44px; height: 44px; margin: -22px; padding: 0; pointer-events: auto; }
-.spot::before { content: ""; position: absolute; inset: 11px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 10px rgb(10 8 24 / 0.55); opacity: 0.85; transition: scale 0.15s, border-color 0.15s, background-color 0.15s; }
-.spot:hover::before { scale: 1.2; opacity: 1; }
-.spot[aria-pressed="true"]::before { border-color: var(--accent); background: rgb(255 183 101 / 0.28); }
-.spot span { position: absolute; bottom: calc(100% + 2px); left: 50%; translate: -50% 0; padding: 7px 16px; border-radius: 10px; background: rgb(20 18 32 / 0.92); font-size: 1rem; opacity: 0; pointer-events: none; transition: opacity 0.12s; }
-.spot:is(:hover, :focus-visible) { z-index: 1; }
-.spot:is(:hover, :focus-visible) span { opacity: 1; }
+.spot { position: absolute; width: 0; height: 0; }
+.spot button { position: absolute; width: 44px; height: 44px; margin: -22px; padding: 0; pointer-events: auto; }
+.spot button::before { content: ""; position: absolute; inset: 11px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 10px rgb(10 8 24 / 0.55); opacity: 0.85; transition: scale 0.15s, border-color 0.15s; }
+.spot button:hover::before { scale: 1.2; opacity: 1; }
+.spot[data-on] button::before { inset: 9px; border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 46%, rgb(20 18 32 / 0.75) 52%); opacity: 1; }
+.spot label { position: absolute; bottom: 24px; left: 0; translate: -50% 0; padding: 7px 16px; border-radius: 10px; background: rgb(20 18 32 / 0.92); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+.spot[data-on] label { bottom: auto; top: 21px; display: grid; justify-items: center; gap: 4px; width: 148px; padding: 7px 14px 10px; background: rgb(20 18 32 / 0.62); font-weight: 700; line-height: 1.2; }
+.spot[data-on][data-low] label { top: auto; bottom: 21px; }
+/* Shown while pointing at it, dragging it, reaching it with the keyboard, or after a tap. */
+.spot:is([data-tapped], :has(:focus-visible, :active)) { z-index: 1; }
+.spot:is([data-tapped], :has(:focus-visible, :active)) label { opacity: 1; }
+.spot[data-on]:is([data-tapped], :has(:focus-visible, :active)) label { pointer-events: auto; }
+@media (hover: hover) {
+  .spot:hover { z-index: 1; }
+  .spot:hover label { opacity: 1; }
+  .spot[data-on]:hover label { pointer-events: auto; }
+}
+.spot input { appearance: none; width: 100%; height: 22px; margin: 0; border: 5px solid transparent; border-inline: 0; border-radius: 0; background: linear-gradient(to right, #fff var(--level), rgb(255 255 255 / 0.28) 0) padding-box; clip-path: inset(5px 0 round 6px); cursor: pointer; }
+.spot input::-webkit-slider-thumb { appearance: none; width: 12px; height: 20px; background: none; }
+.spot input::-moz-range-thumb { width: 12px; height: 20px; border: 0; background: none; }
 [data-idle] .spots { opacity: 0; }
+[data-idle] .spot :is(button, label) { pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) { .robot, .robot img { animation: none !important; } }

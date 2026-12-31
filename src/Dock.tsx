@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { PLAYLIST } from "../shared/playlist.ts";
-import { mixer, useLevels } from "./ambience/mixer.ts";
-import { SOUND_IDS, SOUND_NAMES, type SoundId } from "./ambience/sounds.ts";
+import { SOUND_IDS, type SoundId } from "../shared/sounds.ts";
+import { mixer, useLevels, useOwnVolume } from "./ambience/mixer.ts";
+import { SOUND_NAMES } from "./ambience/sounds.ts";
 import { DockButton, Icon } from "./Icon.tsx";
 import type { PlayerView } from "./player.ts";
 import { SCENES, type Scene } from "./scenes/scenes.ts";
@@ -19,11 +20,14 @@ interface DockProps {
   onSkip: () => void;
   onVolume: (volume: number) => void;
   voice: ReactNode;
+  /** What your timer shows, if it is on. */
+  clock: ReactNode;
 }
 
 export function Dock(props: DockProps) {
-  const { view, online, tasksLeft, tasksOpen, onTasks, scene, onScene, onPlay, onPause, onSkip, onVolume, voice } = props;
+  const { view, online, tasksLeft, tasksOpen, onTasks, scene, onScene, onPlay, onPause, onSkip, onVolume, voice, clock } = props;
   const levels = useLevels();
+  const ownVolume = useOwnVolume();
   const track = view?.track == null ? null : PLAYLIST[view.track]!;
   const loading = !view?.ready;
   const status = view?.failed ? "Download failed. Trying again." : view?.playing ? track?.artist : loading ? "Loading…" : "Press play to join in";
@@ -54,6 +58,9 @@ export function Dock(props: DockProps) {
               <path d="M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h.01" />
             </DockButton>
           )}
+          <DockButton label="Timer" popover="timer" text={clock}>
+            <path d="M12 21a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM12 9.5v4l2.5 1.5M9.5 3h5M12 3v3" />
+          </DockButton>
           <DockButton label="Tasks" onClick={onTasks} on={tasksOpen} pressed={tasksOpen} badge={tasksLeft} badgeText={`${tasksLeft} left`}>
             <path d="M4 6.5l1.5 1.5L8 5M4 16.5l1.5 1.5L8 15M12 7h8M12 17h8" />
           </DockButton>
@@ -63,11 +70,16 @@ export function Dock(props: DockProps) {
 
       <div id="sounds" popover="auto" className="panel sounds">
         <h2>Sounds</h2>
-        <MusicLevel onVolume={onVolume} />
+        <h3>For everyone in the room</h3>
         <ul>
-          {SOUND_IDS.map((id) => <SoundRow key={id} id={id} level={levels[id]} />)}
+          {SOUND_IDS.map((id) => <SoundRow key={id} id={id} level={levels[id]} disabled={!online} />)}
         </ul>
-        <p className="quiet">Only you hear your mix.</p>
+        <h3>Volume just for you</h3>
+        <MusicLevel onVolume={onVolume} />
+        <label className="music">
+          <span>Background sounds</span>
+          <input type="range" min="0" max="1" step="0.01" value={ownVolume} onChange={(e) => mixer.setOwnVolume(e.target.valueAsNumber)} />
+        </label>
       </div>
 
       <div id="scenes" popover="auto" className="panel scenes">
@@ -122,16 +134,16 @@ function MusicLevel({ onVolume }: { onVolume: (volume: number) => void }) {
   );
 }
 
-function SoundRow({ id, level }: { id: SoundId; level: number }) {
+function SoundRow({ id, level, disabled }: { id: SoundId; level: number; disabled: boolean }) {
   const on = level > 0;
   return (
     <li>
       <label>
-        <input type="checkbox" role="switch" checked={on} onChange={() => mixer.toggle(id)} />
+        <input type="checkbox" role="switch" checked={on} disabled={disabled} onChange={() => mixer.toggle(id)} />
         <span>{SOUND_NAMES[id]}</span>
       </label>
       <input
-        type="range" min="0" max="1" step="0.01" value={level} aria-label={`${SOUND_NAMES[id]} level`}
+        type="range" min="0" max="1" step="0.01" value={level} disabled={disabled} aria-label={`${SOUND_NAMES[id]} level`}
         onChange={(e) => mixer.set(id, e.target.valueAsNumber)}
       />
     </li>

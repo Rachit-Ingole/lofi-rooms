@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { KEY_TIMES, LOOP_SECONDS, renderSound, SOUND_IDS } from "../../src/ambience/sounds.ts";
+import { SOUND_IDS } from "../../shared/sounds.ts";
+import { KEY_TIMES, LOOP_SECONDS, renderSound } from "../../src/ambience/sounds.ts";
 
 const RATE = 22_050;
 

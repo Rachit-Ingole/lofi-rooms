@@ -1,4 +1,5 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
+import type { SoundId } from "../../shared/sounds.ts";
 import { mixer, useLevels } from "../ambience/mixer.ts";
 import { KEY_TIMES, SOUND_NAMES, THUNDER_TIMES } from "../ambience/sounds.ts";
 import { openPainting, type Painting } from "./painting.ts";
@@ -118,17 +119,39 @@ export const Stage = memo(function Stage({ scene, beat }: { scene: Scene; beat: 
   );
 });
 
-/** Rings on the things in the picture that make a sound. */
-export function Hotspots({ scene }: { scene: Scene }) {
+/** Rings on the things in the picture that make a sound. Pointing at one that is on shows its volume. */
+export function Hotspots({ scene, disabled }: { scene: Scene; disabled: boolean }) {
   const levels = useLevels();
+  // A finger can't hover, so the first tap shows the volume and the next one switches the sound off.
+  const [tapped, setTapped] = useState<SoundId | null>(null);
+  useEffect(() => {
+    const away = (event: PointerEvent) => !(event.target as Element).closest(".spot") && setTapped(null);
+    addEventListener("pointerdown", away);
+    return () => removeEventListener("pointerdown", away);
+  }, []);
+  function press(sound: SoundId, event: MouseEvent) {
+    const touch = (event as PointerEvent).pointerType === "touch";
+    if (touch) setTapped(sound);
+    if (!touch || levels[sound] === 0 || tapped === sound) mixer.toggle(sound);
+  }
   return (
     <div className="frame spots">
       {scene.spots.map(({ sound, x, y }) => {
-        const on = levels[sound] > 0;
+        const level = levels[sound];
+        const name = SOUND_NAMES[sound];
         return (
-          <button key={sound} className="spot" style={{ left: `${x * 100}%`, top: `${y * 100}%` }} aria-pressed={on} aria-label={`${SOUND_NAMES[sound]} sound`} onClick={() => mixer.toggle(sound)}>
-            <span aria-hidden="true">{SOUND_NAMES[sound]}</span>
-          </button>
+          <div key={sound} className="spot" data-on={level > 0 || undefined} data-low={y > 0.7 || undefined} data-tapped={tapped === sound || undefined} style={{ left: `${x * 100}%`, top: `${y * 100}%` }}>
+            <button aria-pressed={level > 0} aria-label={`${name} sound`} disabled={disabled} onClick={(e) => press(sound, e.nativeEvent)} />
+            <label>
+              {name}
+              {level > 0 && (
+                <input
+                  type="range" min="0.05" max="1" step="0.01" value={level} disabled={disabled} aria-label={`${name} volume for everyone`}
+                  style={{ "--level": `${level * 100}%` } as CSSProperties} onChange={(e) => mixer.set(sound, e.target.valueAsNumber)}
+                />
+              )}
+            </label>
+          </div>
         );
       })}
     </div>
