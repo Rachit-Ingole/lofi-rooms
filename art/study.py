@@ -1,5 +1,6 @@
 """The study: a small attic room on a rainy night. Run through render.py."""
 import math
+from figures import cat
 from kit import *
 
 WOOD, DARK, PALE = "#9a6242", "#6b4334", "#c8976a"
@@ -250,27 +251,8 @@ def bed():
                               (3.92, 3.42, .42, 12, 58, .46, mat("#d99a4e", .06, pattern="stripe", color2="#f3dcae", scale=1.4)), (3.46, 3.33, .34, -16, 50, .4, mat("#4c6e8a", .06, pattern="check", color2="#6b90ab", scale=6)), (4.32, 3.22, .36, 24, 46, .4, mat("#c96f54", .08))):
         with at(x, y, top + z - .08, turn=tn, tilt=tl): pillow(w1, w1 * .72, .2, m)
     # Cat, curled up asleep on the quilt with its face to the room
-    fur, dark, pale = mat("#e0924a", .12, (5, 5, 5)), mat("#a85a2c", .1), mat("#f8e8cc", .05)
     with at(3.5, 2.12, top + .165, turn=-38, size=.86):
-        spine = [(.2 * math.cos(a) * 1.05, .125 * math.sin(a) + .03, .1 + .028 * math.sin(a)) for a in (math.radians(d) for d in range(-18, 200, 20))]
-        size = [.075, .095, .108, .112, .11, .105, .098, .09, .085, .08, .07]
-        blob([(spine[i], spine[i + 1], size[i], size[i + 1]) for i in range(10)] + [((-.08, .02, .07), (.1, .02, .07), .085, .09)], fur, .009, 10, "cat", group=10)
-        for i in (2, 3, 4, 5, 6):  # Stripes over the back
-            c, q = spine[i], size[i] * .97
-            out = Vector((c[0], c[1] - .03, 0)).normalized()
-            tube([Vector(c) + out * q * math.cos(e) + Vector((0, 0, q * math.sin(e))) for e in (.35, .75, 1.15, 1.55, 1.95)], .011, dark, "stripe", group=10)
-        with at(-.13, -.105, .095, turn=8, roll=-7):
-            blob([((-.018, .01, .004), (.018, .01, .004), .07, .07), ((0, -.052, -.02), (0, -.055, -.02), .034, .034)], fur, .006, 6, "cat-head", group=10)
-            blob([((-.014, -.066, -.028), (.014, -.066, -.028), .021, .021)], pale, .004, 3, "muzzle", group=10)
-            for q in (-1, 1):
-                with at(q * .048, .012, .05, roll=q * 20): lathe([(.031, -.004), (.024, .022), (.004, .06), (0, .062)], fur, "ear", 14, group=14)
-                with at(q * .048, -.002, .052, roll=q * 20): lathe([(.018, 0), (.013, .02), (0, .044)], mat("#e79a86"), "ear-in", 12, group=10)
-                tube([(q * .052, -.058, .004), (q * .038, -.069, -.005), (q * .022, -.074, .001)], .0032, mat("#3a2018"), "eye", group=15)
-                for w in (-.006, .004): tube([(q * .03, -.082, -.026 + w), (q * .085, -.08, -.03 + w * 3)], .0009, pale, "whisker", smooth_path=False, group=10)
-            for x in (-.02, 0, .02): tube([(x, -.054, .05), (x * .9, -.035, .068), (x * .8, -.008, .076)], .005, dark, "mark", group=10)
-            blob([((0, -.088, -.02), (0, -.089, -.02), .007, .007)], mat("#d0705f"), .0025, 1, "nose", group=15)
-        tube([(.19, -.02, .07), (.2, -.14, .05), (.08, -.21, .045), (-.05, -.215, .04), (-.12, -.2, .035)], .034, fur, "tail", group=16)
-        blob([((-.09, -.212, .04), (-.15, -.188, .035), .036, .024)], pale, .005, 4, "tail-tip", group=16)
+        cat()
 
 
 def records():

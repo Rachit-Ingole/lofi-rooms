@@ -45,6 +45,31 @@ describe("a room", () => {
     expect(play.track).toBe(before.track + 1);
   });
 
+  test("repeats one song for everyone, without jumping, until someone turns it off", async () => {
+    const room = await createRoom();
+    const ana = await Friend.connect(room, "Ana");
+    const ben = await Friend.connect(room, "Ben");
+    const before = ana.state!.play;
+    expect(before.repeat).toBe(false);
+    ana.send({ type: "repeat", on: true });
+    expect((await ben.sees((s) => s.play.repeat === true)).play).toEqual({ ...before, repeat: true });
+    ben.send({ type: "skip", from: before.startedAt });
+    expect((await ana.sees((s) => s.play.track !== before.track)).play).toMatchObject({ track: before.track + 1, repeat: true });
+    ben.send({ type: "repeat", on: false });
+    expect((await ana.sees((s) => s.play.repeat === false)).play.track).toBe(before.track + 1);
+  });
+
+  test("changes the scene for everyone, and for people who come later", async () => {
+    const room = await createRoom();
+    const ana = await Friend.connect(room, "Ana");
+    const ben = await Friend.connect(room, "Ben");
+    expect(ben.state!.scene).toBe("study");
+    ana.send({ type: "scene", id: "campsite" });
+    await ben.sees((s) => s.scene === "campsite");
+    const cat = await Friend.connect(room, "Cat");
+    expect(cat.state!.scene).toBe("campsite");
+  });
+
   test("remembers someone with tasks as away, and lets them back in as themselves", async () => {
     const room = await createRoom();
     const key = crypto.randomUUID();

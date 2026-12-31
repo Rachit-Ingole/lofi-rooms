@@ -37,6 +37,8 @@ def ink(get, h, w):
     line = np.clip((turn - 0.25) * 1.6, 0, 0.55)
     line = np.maximum(line, np.clip((step - 0.02) * 14, 0, 1))
     line = np.maximum(line, other * 0.75)
+    soft = np.where(np.isin(np.round(ids), (40, 42)), 0.0, np.where(np.round(ids) == 41, 0.45, 1.0))  # Grass and pine needles are too fine to outline
+    line = line * np.maximum(soft, np.roll(soft, 1, 0) * 0.5)
     far = np.clip((d - np.log(8)) / 0.5, 0, 1)  # The world outside has no ink
     return line * (1 - far)
 

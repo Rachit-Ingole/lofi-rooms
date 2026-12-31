@@ -24,6 +24,8 @@ test.each([
   JSON.stringify({ type: "tick", id: "1", done: true }),
   JSON.stringify({ type: "tick", id: 1, done: "yes" }),
   JSON.stringify({ type: "skip", from: null }),
+  JSON.stringify({ type: "repeat", on: 1 }),
+  JSON.stringify({ type: "scene", id: "moon" }),
   JSON.stringify({ type: "note", id: 1, note: "x".repeat(81) }),
   JSON.stringify({ type: "note", id: 1, note: "   " }),
   JSON.stringify({ type: "sound", id: "siren", level: 0.5 }),

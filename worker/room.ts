@@ -14,6 +14,7 @@ import {
   type Task,
   type Voice,
 } from "../shared/protocol.ts";
+import type { SceneId } from "../shared/scenes.ts";
 import { fillLevels, FIRST_LEVELS, type Levels } from "../shared/sounds.ts";
 
 /** Kept on each connection so it survives hibernation. */
@@ -65,10 +66,14 @@ export class Room extends DurableObject {
 
   /** Adds what newer versions of the site need, so rooms made earlier keep working. */
   private upgrade(): void {
-    if (this.sql.exec("SELECT 1 FROM pragma_table_info('room') WHERE name = 'sounds'").toArray().length > 0) return;
-    this.sql.exec("ALTER TABLE tasks ADD COLUMN note TEXT NOT NULL DEFAULT ''");
-    this.sql.exec("ALTER TABLE people ADD COLUMN focus TEXT"); // Null means working, with no clock
-    this.sql.exec(`ALTER TABLE room ADD COLUMN sounds TEXT NOT NULL DEFAULT '${JSON.stringify(FIRST_LEVELS)}'`);
+    const has = new Set(this.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('room')").toArray().map((c) => c.name));
+    if (!has.has("sounds")) {
+      this.sql.exec("ALTER TABLE tasks ADD COLUMN note TEXT NOT NULL DEFAULT ''");
+      this.sql.exec("ALTER TABLE people ADD COLUMN focus TEXT"); // Null means working, with no clock
+      this.sql.exec(`ALTER TABLE room ADD COLUMN sounds TEXT NOT NULL DEFAULT '${JSON.stringify(FIRST_LEVELS)}'`);
+    }
+    if (!has.has("repeat_song")) this.sql.exec("ALTER TABLE room ADD COLUMN repeat_song INTEGER NOT NULL DEFAULT 0");
+    if (!has.has("scene")) this.sql.exec("ALTER TABLE room ADD COLUMN scene TEXT NOT NULL DEFAULT 'study'");
   }
 
   override async fetch(_request: Request): Promise<Response> {
@@ -161,6 +166,15 @@ export class Room extends DurableObject {
         }
         break;
       }
+      case "repeat": {
+        // Settle which song is on first, because the old and new ways of playing would disagree about the past.
+        const current = this.play();
+        this.sql.exec("UPDATE room SET track = ?, started_at = ?, repeat_song = ?", current.track, current.startedAt, message.on ? 1 : 0);
+        break;
+      }
+      case "scene":
+        this.sql.exec("UPDATE room SET scene = ?", message.id);
+        break;
     }
     this.broadcast();
   }
@@ -240,8 +254,8 @@ export class Room extends DurableObject {
   }
 
   private play(): Play {
-    const row = this.sql.exec<{ track: number; started_at: number }>("SELECT track, started_at FROM room").one();
-    return playAt({ track: row.track, startedAt: row.started_at }, Date.now(), PLAYLIST);
+    const row = this.sql.exec<{ track: number; started_at: number; repeat_song: number }>("SELECT track, started_at, repeat_song FROM room").one();
+    return playAt({ track: row.track, startedAt: row.started_at, repeat: row.repeat_song === 1 }, Date.now(), PLAYLIST);
   }
 
   private attachment(ws: WebSocket): Attachment | null {
@@ -280,9 +294,10 @@ export class Room extends DurableObject {
       }));
     const play = this.play();
     const sounds = this.sounds();
+    const { scene } = this.sql.exec<{ scene: SceneId }>("SELECT scene FROM room").one();
     for (const ws of this.ctx.getWebSockets()) {
       const you = this.attachment(ws)?.person;
-      if (you !== undefined) this.send(ws, { type: "state", you, play, people, tasks, sounds });
+      if (you !== undefined) this.send(ws, { type: "state", you, play, people, tasks, sounds, scene });
     }
   }
 

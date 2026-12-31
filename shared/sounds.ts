@@ -1,4 +1,4 @@
-export const SOUND_IDS = ["rain", "thunder", "keyboard", "vacuum", "purr", "vinyl", "train"] as const;
+export const SOUND_IDS = ["rain", "thunder", "keyboard", "vacuum", "purr", "vinyl", "train", "fire", "crickets"] as const;
 export type SoundId = (typeof SOUND_IDS)[number];
 /** How loud each sound is for the whole room, from 0 (off) to 1. */
 export type Levels = Record<SoundId, number>;

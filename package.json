@@ -8,7 +8,6 @@
     "build": "cf build && tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "audio:placeholder": "node scripts/make-placeholder-audio.mjs",
     "deploy": "npm run build && cf deploy --prebuilt"
   },
   "dependencies": {

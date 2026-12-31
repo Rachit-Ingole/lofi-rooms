@@ -8,7 +8,7 @@ import { Dock } from "./Dock.tsx";
 import { resetTime } from "./limits.ts";
 import { People } from "./People.tsx";
 import { RoomPlayer, type PlayerView } from "./player.ts";
-import type { Scene } from "./scenes/scenes.ts";
+import { SCENES, type Scene } from "./scenes/scenes.ts";
 import { Hotspots, type Beat } from "./scenes/Stage.tsx";
 import { ClockText, TimerPanel, useAlarm } from "./Timer.tsx";
 import { useIdle } from "./useIdle.ts";
@@ -104,6 +104,14 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
     if (roomState) mixer.sync(roomState.sounds);
   }, [roomState]);
 
+  const sceneId = roomState?.scene;
+  useEffect(() => {
+    const shared = SCENES.find((s) => s.id === sceneId);
+    if (shared) onScene(shared);
+  }, [sceneId, onScene]);
+
+  useEffect(() => mixer.hearOnly(scene.spots.map((s) => s.sound)), [scene]);
+
   // Something needs saying, such as a microphone that was unplugged.
   useEffect(() => {
     if (voice?.notice) setVoiceOpen(true);
@@ -174,12 +182,14 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
         tasksOpen={tasksOpen}
         onTasks={() => setTasksOpen(!tasksOpen)}
         scene={scene}
-        onScene={onScene}
+        onScene={(next) => send.send({ type: "scene", id: next.id })}
         onPlay={() => {
           audio.current?.start();
           mixer.start();
         }}
         onPause={() => audio.current?.stop()}
+        repeat={room.play.repeat ?? false}
+        onRepeat={() => send.send({ type: "repeat", on: !room.play.repeat })}
         onSkip={() => send.send({ type: "skip", from: room.play.startedAt })}
         onVolume={(v) => audio.current?.setVolume(v)}
         voice={<VoiceButton {...voiceProps} onOpen={setVoiceOpen} online={online} />}

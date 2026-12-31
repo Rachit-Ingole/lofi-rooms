@@ -4,6 +4,8 @@ import type { Track } from "./playlist.ts";
 export interface Play {
   track: number;
   startedAt: number;
+  /** The same song plays again when it ends, instead of the next one. */
+  repeat?: boolean;
 }
 
 /**
@@ -11,13 +13,13 @@ export interface Play {
  * needs a timer or a saved update when a song ends: everyone works out the same answer.
  */
 export function playAt(play: Play, now: number, playlist: readonly Track[]): Play {
-  const total = playlist.reduce((sum, t) => sum + t.durationMs, 0);
   let track = play.track % playlist.length;
+  const total = play.repeat ? playlist[track]!.durationMs : playlist.reduce((sum, t) => sum + t.durationMs, 0);
   let startedAt = play.startedAt;
   if (now > startedAt) startedAt += Math.floor((now - startedAt) / total) * total;
   while (now >= startedAt + playlist[track]!.durationMs) {
     startedAt += playlist[track]!.durationMs;
     track = (track + 1) % playlist.length;
   }
-  return { track, startedAt };
+  return { ...play, track, startedAt };
 }

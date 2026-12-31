@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { PLAYLIST } from "../shared/playlist.ts";
-import { SOUND_IDS, type SoundId } from "../shared/sounds.ts";
+import type { SoundId } from "../shared/sounds.ts";
 import { mixer, useLevels, useOwnVolume } from "./ambience/mixer.ts";
 import { SOUND_NAMES } from "./ambience/sounds.ts";
 import { DockButton, Icon } from "./Icon.tsx";
@@ -18,6 +18,8 @@ interface DockProps {
   onPlay: () => void;
   onPause: () => void;
   onSkip: () => void;
+  repeat: boolean;
+  onRepeat: () => void;
   onVolume: (volume: number) => void;
   voice: ReactNode;
   /** What your timer shows, if it is on. */
@@ -25,7 +27,7 @@ interface DockProps {
 }
 
 export function Dock(props: DockProps) {
-  const { view, online, tasksLeft, tasksOpen, onTasks, scene, onScene, onPlay, onPause, onSkip, onVolume, voice, clock } = props;
+  const { view, online, tasksLeft, tasksOpen, onTasks, scene, onScene, onPlay, onPause, onSkip, repeat, onRepeat, onVolume, voice, clock } = props;
   const levels = useLevels();
   const ownVolume = useOwnVolume();
   const track = view?.track == null ? null : PLAYLIST[view.track]!;
@@ -41,6 +43,9 @@ export function Dock(props: DockProps) {
           <small>{status}</small>
         </div>
         <div className="now">
+          <DockButton label={repeat ? "Repeating this song" : "Repeat for all"} onClick={onRepeat} disabled={!online} on={repeat} pressed={repeat}>
+            <path d="M5 11V9.5a3 3 0 0 1 3-3h10.5M15.5 3.5l3 3-3 3M19 13v1.5a3 3 0 0 1-3 3H5.5M8.5 20.5l-3-3 3-3" />
+          </DockButton>
           <button className="play" onClick={view?.playing ? onPause : onPlay} disabled={loading && !view?.playing} aria-label={view?.playing ? "Pause" : "Play"}>
             <Icon fill>{view?.playing ? <path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z" /> : <path d="M8 4.8v14.4L19.5 12z" />}</Icon>
           </button>
@@ -50,7 +55,7 @@ export function Dock(props: DockProps) {
         </div>
         <div className="apps">
           {voice}
-          <DockButton label="Sounds" popover="sounds" on={SOUND_IDS.some((id) => levels[id] > 0)}>
+          <DockButton label="Sounds" popover="sounds" on={scene.spots.some(({ sound }) => levels[sound] > 0)}>
             <path d="M6 4v7M6 15v5M12 4v2M12 10v10M18 4v9M18 17v3M3.5 13h5M9.5 8h5M15.5 15h5" />
           </DockButton>
           {SCENES.length > 1 && (
@@ -72,7 +77,7 @@ export function Dock(props: DockProps) {
         <h2>Sounds</h2>
         <h3>For everyone in the room</h3>
         <ul>
-          {SOUND_IDS.map((id) => <SoundRow key={id} id={id} level={levels[id]} disabled={!online} />)}
+          {scene.spots.map(({ sound }) => <SoundRow key={sound} id={sound} level={levels[sound]} disabled={!online} />)}
         </ul>
         <h3>Volume just for you</h3>
         <MusicLevel onVolume={onVolume} />
@@ -80,6 +85,7 @@ export function Dock(props: DockProps) {
           <span>Background sounds</span>
           <input type="range" min="0" max="1" step="0.01" value={ownVolume} onChange={(e) => mixer.setOwnVolume(e.target.valueAsNumber)} />
         </label>
+        <p className="quiet">Each scene has its own sounds. Keyboard recorded by <a href="https://mechvibes.com" target="_blank" rel="noreferrer">Mechvibes</a>.</p>
       </div>
 
       <div id="scenes" popover="auto" className="panel scenes">
@@ -87,13 +93,13 @@ export function Dock(props: DockProps) {
         <div role="radiogroup" aria-labelledby="scenes-title">
           {SCENES.map((s) => (
             <label key={s.id}>
-              <input type="radio" name="scene" checked={s.id === scene.id} onChange={() => onScene(s)} />
+              <input type="radio" name="scene" checked={s.id === scene.id} disabled={!online} onChange={() => onScene(s)} />
               <img src={`/scenes/${s.id}/still.webp`} alt="" width="320" height="180" />
               <span>{s.title}</span>
             </label>
           ))}
         </div>
-        <p className="quiet">Only you see your choice.</p>
+        <p className="quiet">Changes the scene for everyone in the room.</p>
       </div>
     </>
   );

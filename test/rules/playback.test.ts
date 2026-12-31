@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { playAt } from "../../shared/playback.ts";
 import { PLAYLIST } from "../../shared/playlist.ts";
+import { mp3Seconds } from "./mp3.ts";
 
 const three = [10_000, 20_000, 30_000].map((durationMs) => ({ title: "", artist: "", file: "", durationMs, bpm: 80 }));
 
@@ -25,12 +26,16 @@ describe("playAt", () => {
     const first = playAt({ track: 0, startedAt: 0 }, 95_000, three);
     expect(playAt(first, 200_000, three)).toEqual(playAt({ track: 0, startedAt: 0 }, 200_000, three));
   });
+  test("plays the same song again and again on repeat", () => {
+    expect(playAt({ track: 1, startedAt: 0, repeat: true }, 19_999, three)).toEqual({ track: 1, startedAt: 0, repeat: true });
+    expect(playAt({ track: 1, startedAt: 0, repeat: true }, 85_000, three)).toEqual({ track: 1, startedAt: 80_000, repeat: true });
+  });
   test("copes with a clock slightly behind the start of a skipped song", () => {
     expect(playAt({ track: 1, startedAt: 1000 }, 990, three)).toEqual({ track: 1, startedAt: 1000 });
   });
 });
 
-test.each(PLAYLIST.filter((t) => t.file.endsWith(".wav")))("$title has the listed length", (track) => {
-  const file = readFileSync(new URL(`../../public${track.file}`, import.meta.url));
-  expect((file.readUInt32LE(40) / file.readUInt32LE(28)) * 1000).toBe(track.durationMs);
+test.each(PLAYLIST)("$title has the listed length", (track) => {
+  const seconds = mp3Seconds(readFileSync(new URL(`../../public${track.file}`, import.meta.url)));
+  expect(Math.abs(seconds * 1000 - track.durationMs)).toBeLessThan(100); // MP3 rounds up to whole frames and adds a little padding
 });

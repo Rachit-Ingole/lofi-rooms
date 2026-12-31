@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { fillLevels, FIRST_LEVELS, SOUND_IDS, type Levels, type SoundId } from "../../shared/sounds.ts";
-import { LOOP_SECONDS, renderSound } from "./sounds.ts";
+import { LOOP_SECONDS, renderVinyl, SPARE_SECONDS } from "./sounds.ts";
 
 const FADE_S = 0.5;
 /** Dragging a slider sends its level to the room this often at most. */
@@ -9,11 +9,27 @@ const SEND_MS = 500;
 const CONFIRM_MS = 3000;
 const OWN_VOLUME = "lofi-background";
 
+const RETRY_MS = 5000;
+
 const loudness = (level: number) => level ** 1.6; // Closer to how loudness is heard than a straight line.
+
+async function load(context: AudioContext, id: SoundId): Promise<AudioBuffer> {
+  if (id === "vinyl") {
+    const samples = renderVinyl(context.sampleRate);
+    const buffer = context.createBuffer(1, samples.length, context.sampleRate);
+    buffer.getChannelData(0).set(samples);
+    return buffer;
+  }
+  const response = await fetch(`/sounds/${id}.mp3`);
+  if (!response.ok) throw new Error(`The ${id} sound answered ${response.status}`);
+  return context.decodeAudioData(await response.arrayBuffer());
+}
 
 /** Plays the background sounds. The room shares which ones are on and how loud; your own volume is only yours. */
 class Mixer {
   private levels = fillLevels(FIRST_LEVELS);
+  /** The sounds in the current scene. The others keep their levels for when it changes back. */
+  private heard: ReadonlySet<SoundId> = new Set();
   private room = this.levels;
   /** Changes made here that the room hasn't confirmed yet, so a slider never jumps back under your finger. */
   private mine = new Map<SoundId, { level: number; sending?: number; expiry?: number }>();
@@ -25,7 +41,8 @@ class Mixer {
   private context: AudioContext | null = null;
   private output: GainNode | null = null;
   private playing = new Map<SoundId, { source: AudioBufferSourceNode; gain: GainNode; startedAt: number }>();
-  private buffers = new Map<SoundId, AudioBuffer>();
+  /** Fetched the first time each sound is switched on. */
+  private buffers = new Map<SoundId, AudioBuffer | "loading">();
   private listeners = new Set<() => void>();
 
   subscribe = (listener: () => void): (() => void) => {
@@ -48,6 +65,11 @@ class Mixer {
     this.room = room;
     for (const [id, change] of this.mine) if (change.sending === undefined && room[id] === change.level) this.settle(id);
     this.refresh();
+  }
+
+  hearOnly(sounds: readonly SoundId[]): void {
+    this.heard = new Set(sounds);
+    if (this.context) for (const id of SOUND_IDS) this.apply(this.context, id);
   }
 
   toggle(id: SoundId): void {
@@ -115,7 +137,7 @@ class Mixer {
   }
 
   private apply(context: AudioContext, id: SoundId): void {
-    const level = this.levels[id];
+    const level = this.heard.has(id) ? this.levels[id] : 0;
     const now = this.playing.get(id);
     if (level === 0) {
       if (!now) return;
@@ -128,19 +150,33 @@ class Mixer {
       now.gain.gain.setTargetAtTime(loudness(level), context.currentTime, 0.05);
       return;
     }
-    let buffer = this.buffers.get(id);
-    if (!buffer) {
-      const samples = renderSound(id, context.sampleRate);
-      buffer = context.createBuffer(1, samples.length, context.sampleRate);
-      buffer.getChannelData(0).set(samples);
-      this.buffers.set(id, buffer);
-    }
-    const source = new AudioBufferSourceNode(context, { buffer, loop: true });
+    const buffer = this.buffers.get(id);
+    if (!buffer) this.fetch(context, id);
+    if (!buffer || buffer === "loading") return;
+    const from = id === "vinyl" ? 0 : SPARE_SECONDS;
+    const source = new AudioBufferSourceNode(context, { buffer, loop: true, loopStart: from / 2, loopEnd: from / 2 + LOOP_SECONDS[id] });
     const gain = new GainNode(context, { gain: 0 });
     gain.gain.setTargetAtTime(loudness(level), context.currentTime, FADE_S / 2);
     source.connect(gain).connect(this.output!);
-    source.start();
+    source.start(0, from);
     this.playing.set(id, { source, gain, startedAt: context.currentTime });
+  }
+
+  private fetch(context: AudioContext, id: SoundId): void {
+    this.buffers.set(id, "loading");
+    load(context, id).then(
+      (buffer) => {
+        this.buffers.set(id, buffer);
+        this.apply(context, id); // It may have been switched off again by now.
+      },
+      (error) => {
+        console.warn(error);
+        setTimeout(() => {
+          this.buffers.delete(id);
+          this.apply(context, id);
+        }, RETRY_MS);
+      },
+    );
   }
 }
 

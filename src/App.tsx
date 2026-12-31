@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import { useCallback, useState, type CSSProperties } from "react";
 import { ROOM_ID } from "../shared/protocol.ts";
 import { resetTime } from "./limits.ts";
 import { Room } from "./Room.tsx";
@@ -9,14 +9,14 @@ export function App() {
   const id = location.pathname.match(/^\/r\/([^/]+)\/?$/)?.[1];
   const [scene, setScene] = useState(savedScene);
   const [beat, setBeat] = useState<Beat | null>(null);
-  function pick(next: Scene) {
+  const show = useCallback((next: Scene) => {
     localStorage.setItem("lofi-scene", next.id);
     setScene(next);
-  }
+  }, []);
   return (
-    <div style={{ "--accent": scene.accent } as CSSProperties}>
+    <div style={{ "--accent": scene.accent, "--phone": scene.phone } as CSSProperties}>
       <Stage scene={scene} beat={beat} />
-      {id === undefined ? <Home /> : ROOM_ID.test(id) ? <Room id={id} scene={scene} onScene={pick} onBeat={setBeat} /> : <MissingRoom />}
+      {id === undefined ? <Home /> : ROOM_ID.test(id) ? <Room id={id} scene={scene} onScene={show} onBeat={setBeat} /> : <MissingRoom />}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { LONGEST_COUNT, LONGEST_TIMER, MINUTE, type Focus, type FocusChange } from "./focus.ts";
 import type { Play } from "./playback.ts";
+import { isSceneId, type SceneId } from "./scenes.ts";
 import { isSoundId, type Levels, type SoundId } from "./sounds.ts";
 
 export const LIMITS = {
@@ -65,13 +66,17 @@ export type ClientMessage =
   | ({ type: "focus" } & FocusChange)
   /** `from` is the startedAt of the song being skipped, so two people skipping at once skip one song. */
   | { type: "skip"; from: number }
+  /** Keeps playing the same song for everyone, or goes back to playing them all. */
+  | { type: "repeat"; on: boolean }
+  /** Changes the scene for everyone. */
+  | { type: "scene"; id: SceneId }
   /** Joins voice, or updates mute and deafen. */
   | { type: "voice"; voice: Voice | null }
   /** Passed on unread to another browser in voice, to set up a direct call. */
   | { type: "signal"; to: string; data: string };
 
 export type ServerMessage =
-  | { type: "state"; you: number; play: Play; people: Person[]; tasks: Task[]; sounds: Levels }
+  | { type: "state"; you: number; play: Play; people: Person[]; tasks: Task[]; sounds: Levels; scene: SceneId }
   | { type: "clock"; sentAt: number; now: number }
   | { type: "signal"; from: string; data: string }
   /** The room took this browser out of voice. */
@@ -132,6 +137,10 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     }
     case "skip":
       return Number.isFinite(m.from) ? { type: "skip", from: m.from as number } : null;
+    case "repeat":
+      return typeof m.on === "boolean" ? { type: "repeat", on: m.on } : null;
+    case "scene":
+      return isSceneId(m.id) ? { type: "scene", id: m.id } : null;
     case "clock":
       return Number.isFinite(m.sentAt) ? { type: "clock", sentAt: m.sentAt as number } : null;
     case "voice": {

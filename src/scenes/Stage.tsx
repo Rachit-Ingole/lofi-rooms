@@ -1,8 +1,9 @@
-import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { SoundId } from "../../shared/sounds.ts";
 import { mixer, useLevels } from "../ambience/mixer.ts";
 import { KEY_TIMES, SOUND_NAMES, THUNDER_TIMES } from "../ambience/sounds.ts";
 import { openPainting, type Painting } from "./painting.ts";
+import { place, type View } from "./place.ts";
 import type { Scene } from "./scenes.ts";
 import "./scenes.css";
 
@@ -33,7 +34,7 @@ export const Stage = memo(function Stage({ scene, beat }: { scene: Scene; beat: 
     let frame = 0;
     let last = -Infinity;
     let nod = 0;
-    const eased = { rain: 0, look: [0, 0] as [number, number] };
+    const eased = { rain: 0, fire: 0, look: [0, 0] as [number, number] };
     const pointer = { x: 0, y: 0 };
 
     const resize = () => {
@@ -46,8 +47,10 @@ export const Stage = memo(function Stage({ scene, beat }: { scene: Scene; beat: 
       if (!painting || now - last < FRAME_MS - 2) return;
       last = now;
       const on = mixer.getLevels();
-      const time = still.matches ? 40 : now / 1000;
+      const time = still.matches ? 40 : (now / 1000) % 3600; // Big numbers make fine movement jerky, and rooms stay open for hours.
       eased.rain = still.matches ? on.rain : eased.rain + (on.rain - eased.rain) * 0.04;
+
+      eased.fire = still.matches ? Number(on.fire > 0) : eased.fire + (Number(on.fire > 0) - eased.fire) * 0.05;
 
       // Hands and lightning follow the sounds themselves, not a separate timer.
       const t = mixer.position("keyboard");
@@ -66,6 +69,7 @@ export const Stage = memo(function Stage({ scene, beat }: { scene: Scene; beat: 
       painting.draw({
         time, flash: still.matches ? 0 : flash, keys, nod, look: still.matches ? [0, 0] : eased.look, rain: eased.rain,
         typing: Number(on.keyboard > 0), vinyl: Number(on.vinyl > 0), purr: Number(on.purr > 0), trains: Number(on.train > 0),
+        fire: eased.fire, crickets: Number(on.crickets > 0),
       });
     };
     const again = () => {
@@ -111,9 +115,11 @@ export const Stage = memo(function Stage({ scene, beat }: { scene: Scene; beat: 
     <div className="stage">
       <div className="frame" data-shown={shown || undefined} style={{ backgroundImage: `url(/scenes/${scene.id}/still.webp)` }}>
         <div className="painting" ref={holder} />
-        <div className={levels.vacuum > 0 ? "robot on" : "robot"}>
-          <img src={`/scenes/${scene.id}/robot.webp`} alt="" />
-        </div>
+        {scene.robot && (
+          <div className={levels.vacuum > 0 ? "robot on" : "robot"}>
+            <img src={`/scenes/${scene.id}/robot.webp`} alt="" />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -124,6 +130,17 @@ export function Hotspots({ scene, disabled }: { scene: Scene; disabled: boolean 
   const levels = useLevels();
   // A finger can't hover, so the first tap shows the volume and the next one switches the sound off.
   const [tapped, setTapped] = useState<SoundId | null>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<View | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const { left, top, width, height } = frame.current!.getBoundingClientRect();
+      setView({ left, top, width, height, windowWidth: document.documentElement.clientWidth, windowHeight: innerHeight });
+    };
+    measure();
+    addEventListener("resize", measure);
+    return () => removeEventListener("resize", measure);
+  }, [scene]);
   useEffect(() => {
     const away = (event: PointerEvent) => !(event.target as Element).closest(".spot") && setTapped(null);
     addEventListener("pointerdown", away);
@@ -135,12 +152,14 @@ export function Hotspots({ scene, disabled }: { scene: Scene; disabled: boolean 
     if (!touch || levels[sound] === 0 || tapped === sound) mixer.toggle(sound);
   }
   return (
-    <div className="frame spots">
-      {scene.spots.map(({ sound, x, y }) => {
+    <div className="frame spots" ref={frame}>
+      {view && scene.spots.map(({ sound, x, y }) => {
+        const at = place(x, y, view);
+        if (!at) return null;
         const level = levels[sound];
         const name = SOUND_NAMES[sound];
         return (
-          <div key={sound} className="spot" data-on={level > 0 || undefined} data-low={y > 0.7 || undefined} data-tapped={tapped === sound || undefined} style={{ left: `${x * 100}%`, top: `${y * 100}%` }}>
+          <div key={sound} className="spot" data-on={level > 0 || undefined} data-above={at.above || undefined} data-tapped={tapped === sound || undefined} style={{ left: at.left - view.left, top: at.top - view.top, "--slide": `${at.slide}px` } as CSSProperties}>
             <button aria-pressed={level > 0} aria-label={`${name} sound`} disabled={disabled} onClick={(e) => press(sound, e.nativeEvent)} />
             <label>
               {name}

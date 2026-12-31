@@ -8,6 +8,7 @@ import {
   type ServerMessage,
   type Task,
 } from "../shared/protocol.ts";
+import type { SceneId } from "../shared/scenes.ts";
 import type { Levels } from "../shared/sounds.ts";
 
 export interface RoomState {
@@ -16,6 +17,7 @@ export interface RoomState {
   people: Person[];
   tasks: Task[];
   sounds: Levels;
+  scene: SceneId;
 }
 
 export interface Snapshot {

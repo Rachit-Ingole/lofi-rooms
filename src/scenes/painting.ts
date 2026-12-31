@@ -1,7 +1,12 @@
-import { FRAGMENT, VERTEX } from "./study/shader.ts";
+import type { SceneId } from "../../shared/scenes.ts";
+import { CAMPSITE } from "./campsite/shader.ts";
+import { VERTEX } from "./shader.ts";
+import { STUDY } from "./study/shader.ts";
+import { TRAIN } from "./train/shader.ts";
 
 const IMAGES = ["sky", "lamp", "screen", "fairy", "lantern", "lines", "moves", "city"] as const;
-const VALUES = ["time", "rain", "flash", "typing", "keys", "vinyl", "purr", "trains", "nod"] as const;
+const VALUES = ["time", "rain", "flash", "typing", "keys", "vinyl", "purr", "trains", "nod", "fire", "crickets"] as const;
+const FRAGMENTS: Record<SceneId, string> = { study: STUDY, campsite: CAMPSITE, train: TRAIN };
 export type Moment = Record<(typeof VALUES)[number], number> & { look: [number, number] };
 
 export interface Painting {
@@ -10,7 +15,7 @@ export interface Painting {
 }
 
 /** Loads the painted layers of a scene and draws them, lit and moving. */
-export async function openPainting(canvas: HTMLCanvasElement, id: string, signal: AbortSignal): Promise<Painting> {
+export async function openPainting(canvas: HTMLCanvasElement, id: SceneId, signal: AbortSignal): Promise<Painting> {
   const images = await Promise.all(
     IMAGES.map(async (name) => {
       const response = await fetch(`/scenes/${id}/${name}.webp`, { signal });
@@ -24,7 +29,7 @@ export async function openPainting(canvas: HTMLCanvasElement, id: string, signal
   if (!gl) throw new Error("This browser has no WebGL 2");
 
   const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
+  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENTS[id]]] as const) {
     const shader = gl.createShader(type)!;
     gl.shaderSource(shader, source);
     gl.compileShader(shader);

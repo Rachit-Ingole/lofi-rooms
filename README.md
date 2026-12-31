@@ -23,7 +23,6 @@ Open the address it prints. To try a room with two people on one computer, open 
 | `npm test` | Runs the tests |
 | `npm run build` | Builds the site and checks types |
 | `npm run deploy` | Builds the site and puts it on Cloudflare (sign in first with `npx cf auth login`) |
-| `npm run audio:placeholder` | Makes the placeholder songs again |
 
 ## How it works
 
@@ -34,7 +33,7 @@ Open the address it prints. To try a room with two people on one computer, open 
 - `src/connection.ts` keeps the live connection open and measures the room's clock.
 - `art/` builds the scene in 3D with Blender, in code. Each light in the room is rendered as its own layer.
 - `src/scenes/` puts those layers back together in the browser, which is how the lights can flicker, the rain can run down the glass and the plants can sway.
-- `src/ambience/` makes the background sounds in the browser, so there are no recordings to download. The room shares which ones are on and how loud, and each person has their own overall volume.
+- `src/ambience/` plays the background sounds. Each is a recording that loops, downloaded the first time it is switched on. The room shares which ones are on and how loud, and each person has their own overall volume.
 - `src/People.tsx` is the list of people and their tasks, and `src/Timer.tsx` is the timer, stopwatch and break status.
 - `src/Dock.tsx` is the floating bar with its sound and scene panels.
 
@@ -53,7 +52,7 @@ You need Blender 5.1, and Python with `numpy`, `opencv-python` and `pillow`.
 1. Change the room in `art/study.py`, the view in `art/city.py` or the vacuum in `art/robot.py`. The shared parts, such as plants, books and pillows, are in `art/kit.py`.
 2. Try it at a small size: `sh art/preview.sh study out 960 10`. The last two numbers are the width and the quality.
 3. Render all three at full size into one folder: `study` and `city` at 1920, `robot` at 480.
-4. Run `python art/pack.py out` to make the files in `public/scenes/study`.
+4. Run `python art/pack.py out study` to make the files in `public/scenes/study`.
 
 If you move something, its position in `src/scenes/scenes.ts` and at the top of `src/scenes/study/shader.ts` may need to follow. The render prints the new positions as `ANCHOR` lines.
 
