@@ -138,7 +138,7 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
   const tasksOf = (person: RoomPerson) => room.tasks.filter((t) => t.person === person.id);
   const send = connection.current!;
   const problem = !online ? (snapshot.failures > 3 ? unreachable() : "Connection lost. Reconnecting…") : (snapshot.error ?? (voice?.status === "out" ? voice.notice : null));
-  const voiceProps = { chat: chat.current, view: voice, people: room.people, open: voiceOpen, onOpen: setVoiceOpen };
+  const voiceProps = { chat: chat.current, view: voice, people: room.people, open: voiceOpen };
 
   return (
     <main className="room" data-idle={idle || undefined}>
@@ -183,7 +183,7 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
         onPause={() => audio.current?.stop()}
         onSkip={() => send.send({ type: "skip", from: room.play.startedAt })}
         onVolume={(v) => audio.current?.setVolume(v)}
-        voice={<VoiceButton {...voiceProps} online={online} />}
+        voice={<VoiceButton {...voiceProps} onOpen={setVoiceOpen} online={online} />}
       />
     </main>
   );

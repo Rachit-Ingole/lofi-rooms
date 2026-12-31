@@ -11,9 +11,7 @@ const SLASH = <path className="slash" d="M4 4l16 16" />;
 
 const LEAVE = <path d="M3.5 14.5c5-4.7 12-4.7 17 0l-2.3 2.7-3.7-1.7v-2.7a11 11 0 0 0-5 0v2.7l-3.7 1.7z" />;
 
-const GEAR = <path d="M12 5.6a6.4 6.4 0 1 0 0 12.8 6.4 6.4 0 0 0 0-12.8zM12 9.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4zM18.4 12L21 12M16.5 16.5L18.4 18.4M12 18.4L12 21M7.5 16.5L5.6 18.4M5.6 12L3 12M7.5 7.5L5.6 5.6M12 5.6L12 3M16.5 7.5L18.4 5.6" />;
-
-const CLOSE = <path d="M6 6l12 12M18 6L6 18" />;
+const GEAR = <path d="M9.8 5.7L10 2.6A9.6 9.6 0 0 1 14 2.6L14.2 5.7A6.7 6.7 0 0 1 16.4 6.9L19.1 5.6A9.6 9.6 0 0 1 21.1 9L18.6 10.7A6.7 6.7 0 0 1 18.6 13.3L21.1 15A9.6 9.6 0 0 1 19.1 18.4L16.4 17.1A6.7 6.7 0 0 1 14.2 18.3L14 21.4A9.6 9.6 0 0 1 10 21.4L9.8 18.3A6.7 6.7 0 0 1 7.6 17.1L4.9 18.4A9.6 9.6 0 0 1 2.9 15L5.4 13.3A6.7 6.7 0 0 1 5.4 10.7L2.9 9A9.6 9.6 0 0 1 4.9 5.6L7.6 6.9A6.7 6.7 0 0 1 9.8 5.7zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z" />;
 
 interface VoiceProps {
   chat: VoiceChat | null;
@@ -26,7 +24,7 @@ interface VoiceProps {
 
 const WARNED = "lofi-voice-warned";
 
-/** In the bar. Joins voice, and after that shows or minimizes the list. */
+/** In the bar. Joins voice, and after that shows or hides the list. */
 export function VoiceButton({ chat, view, people, open, onOpen, online }: VoiceProps & { online: boolean }) {
   const count = people.filter((p) => p.voice).length;
   const out = !view || view.status === "out";
@@ -81,7 +79,7 @@ function JoinWarning({ dialog, onJoin }: { dialog: React.RefObject<HTMLDialogEle
 }
 
 /** Who is in voice, at the top left while you are in it. Your own mute and deafen sit next to your name. */
-export function VoicePanel({ chat, view, people, you, open, onOpen }: VoiceProps & { you: number }) {
+export function VoicePanel({ chat, view, people, you, open }: Omit<VoiceProps, "onOpen"> & { you: number }) {
   const [settings, setSettings] = useState(false);
   if (!view || view.status === "out" || !open) return null;
   const inVoice = people.filter((p) => p.voice);
@@ -95,9 +93,6 @@ export function VoicePanel({ chat, view, people, you, open, onOpen }: VoiceProps
         </button>
         <button className="tool leave" title="Leave voice" aria-label="Leave voice" onClick={() => chat?.leave()}>
           <Icon>{LEAVE}</Icon>
-        </button>
-        <button className="tool" title="Minimize" aria-label="Minimize voice" onClick={() => onOpen(false)}>
-          <Icon>{CLOSE}</Icon>
         </button>
       </header>
       {settings && <DeviceSettings chat={chat} view={view} />}
