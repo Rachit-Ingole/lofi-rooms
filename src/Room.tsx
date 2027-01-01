@@ -8,13 +8,17 @@ import { Dock } from "./Dock.tsx";
 import { Door, Outside } from "./Door.tsx";
 import { resetTime } from "./limits.ts";
 import { People } from "./People.tsx";
+import { useAwake, useMediaControls } from "./phone.ts";
 import { RoomPlayer, type PlayerView } from "./player.ts";
 import { SCENES, spotsIn, type Scene } from "./scenes/scenes.ts";
 import { Hotspots, type Beat } from "./scenes/Stage.tsx";
+import type { Focus } from "../shared/focus.ts";
 import { ClockText, TimerPanel, useAlarm } from "./Timer.tsx";
 import { useIdle } from "./useIdle.ts";
 import { VoiceButton, VoicePanel } from "./voice/VoicePanel.tsx";
 import { VoiceChat, type VoiceView } from "./voice/voice.ts";
+
+const NO_FOCUS: Focus = { phase: "working", clock: null };
 
 interface RoomProps {
   id: string;
@@ -91,13 +95,22 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
   }, [id, name]);
 
   const me = snapshot?.room?.people.find((p) => p.id === snapshot.room!.you);
-  const timeUp = useAlarm(me?.focus.clock ?? null, readClock);
+  const timeUp = useAlarm(me?.focus ?? NO_FOCUS, readClock);
   const idle = useIdle(player?.playing === true && snapshot?.status === "open" && !timeUp);
 
   const play = snapshot?.room?.play;
   useEffect(() => {
     if (play) audio.current?.setPlay(play);
   }, [play]);
+
+  function startMusic() {
+    audio.current?.start();
+    mixer.start();
+  }
+  const skip = () => play && connection.current?.send({ type: "skip", from: play.startedAt });
+  const listening = player?.playing === true;
+  useMediaControls(listening && player.track !== null ? PLAYLIST[player.track]!.title : null, `/scenes/${scene.id}/still.webp`, listening, { onPlay: startMusic, onPause: () => audio.current?.stop(), onSkip: skip });
+  useAwake(snapshot?.room != null && (listening || me?.focus.clock?.startedAt != null || (voice?.status ?? "out") !== "out"));
 
   const roomState = snapshot?.room ?? null;
   useEffect(() => {
@@ -166,7 +179,7 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
   }
 
   const online = snapshot.status === "open";
-  const focus = me?.focus ?? { phase: "working", clock: null };
+  const focus = me?.focus ?? NO_FOCUS;
   const send = connection.current!;
   const problem = !online ? (snapshot.failures > 3 ? unreachable() : "Connection lost. Reconnecting…") : (snapshot.error ?? (voice?.status === "out" ? voice.notice : null));
   const voiceProps = { chat: chat.current, view: voice, people: room.people, open: voiceOpen };
@@ -201,21 +214,17 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
         onTasks={() => setTasksOpen(!tasksOpen)}
         scene={scene}
         onScene={(next) => send.send({ type: "scene", id: next.id })}
-        onPlay={() => {
-          audio.current?.start();
-          mixer.start();
-        }}
+        onPlay={startMusic}
         onPause={() => audio.current?.stop()}
         onPick={(track) => {
           send.send({ type: "pick", track });
           const now = readClock();
           if (now !== null) audio.current?.setPlay({ ...room.play, track, startedAt: now }); // Without waiting for the room to answer
-          audio.current?.start(); // Whoever picks a song wants to hear it
-          mixer.start();
+          startMusic(); // Whoever picks a song wants to hear it
         }}
         repeat={room.play.repeat ?? false}
         onRepeat={() => send.send({ type: "repeat", on: !room.play.repeat })}
-        onSkip={() => send.send({ type: "skip", from: room.play.startedAt })}
+        onSkip={skip}
         onVolume={(v) => audio.current?.setVolume(v)}
         voice={<VoiceButton {...voiceProps} onOpen={setVoiceOpen} online={online} />}
         clock={timeUp ? "Time’s up" : focus.clock && <ClockText clock={focus.clock} now={readClock} />}

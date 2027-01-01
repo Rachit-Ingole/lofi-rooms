@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { elapsed, isOver, LONGEST_TIMER, MINUTE, shownSeconds, switchPhase, type Clock, type Focus, type FocusChange, type Phase } from "../shared/focus.ts";
+import { alertSetting, canAlert, later, setAlerts, showAlert } from "./alerts.ts";
 import { prepareBell, ring } from "./bell.ts";
 
 type Now = () => number | null;
@@ -47,7 +48,7 @@ export function ClockText({ clock, now, before = "" }: { clock: Clock | null; no
 }
 
 /** Rings when your own timer ends. Returns whether it has ended. */
-export function useAlarm(clock: Clock | null, now: Now): boolean {
+export function useAlarm({ phase, clock }: Focus, now: Now): boolean {
   const [, refresh] = useState(0);
   const time = now();
   const over = time !== null && isOver(clock, time);
@@ -58,12 +59,12 @@ export function useAlarm(clock: Clock | null, now: Now): boolean {
     if (length === null || startedAt === null || current === null) return;
     const left = length - elapsed({ length, startedAt, spent }, current);
     if (left <= 0) return;
-    const timer = setTimeout(() => {
+    return later(left + 20, () => {
       ring();
+      showAlert("Time’s up", phase === "working" ? "Good work. Time for a break?" : "Break’s over. Ready to go again?");
       refresh((n) => n + 1);
-    }, left + 20);
-    return () => clearTimeout(timer);
-  }, [length, startedAt, spent, known, now]);
+    });
+  }, [length, startedAt, spent, known, now, phase]);
   useEffect(() => {
     if (!over) return;
     const title = document.title;
@@ -151,7 +152,21 @@ export function TimerPanel({ focus, over, now, online, onChange }: TimerProps) {
           </div>
         </>
       )}
+      {canAlert && <AlertChoice />}
     </div>
+  );
+}
+
+function AlertChoice() {
+  const [setting, setSetting] = useState(alertSetting);
+  return (
+    <>
+      <label className="alerts">
+        <input type="checkbox" checked={setting === "on"} disabled={setting === "blocked"} onChange={(e) => void setAlerts(e.target.checked).then(setSetting)} />
+        Show an alert when time’s up
+      </label>
+      {setting === "blocked" && <p className="quiet">Your browser is blocking alerts from this site. You can allow them from the icon beside the address.</p>}
+    </>
   );
 }
 

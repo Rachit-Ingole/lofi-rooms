@@ -1,5 +1,6 @@
 :root {
   --ink: #17152a;
+  --accent: #ffb35c; /* Each scene sets its own */
   --panel: rgb(26 23 40 / 0.86);
   --raised: rgb(255 255 255 / 0.12);
   --text: #fbf4e8;
@@ -205,6 +206,8 @@ button.row:hover { background: var(--raised); }
 .level output { text-align: right; font-size: 0.875rem; color: var(--soft); }
 .timer { width: 320px; }
 .timer .quiet { margin-top: 8px; }
+.alerts { display: flex; align-items: center; gap: 10px; min-height: 32px; margin-top: 12px; font-size: 0.9rem; }
+.alerts input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: rgb(255 255 255 / 0.09); }
 .pick input { position: absolute; opacity: 0; }
 .pick span { display: grid; place-items: center; min-height: 38px; border-radius: 10px; font: 500 1rem var(--round); color: var(--soft); cursor: pointer; }
