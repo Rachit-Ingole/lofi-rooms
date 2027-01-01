@@ -10,6 +10,7 @@ import { resetTime } from "./limits.ts";
 import { People } from "./People.tsx";
 import { useAwake, useMediaControls } from "./phone.ts";
 import { RoomPlayer, type PlayerView } from "./player.ts";
+import { ReactionPanel, Reactions } from "./Reactions.tsx";
 import { SCENES, spotsIn, type Scene } from "./scenes/scenes.ts";
 import { Hotspots, type Beat } from "./scenes/Stage.tsx";
 import type { Focus } from "../shared/focus.ts";
@@ -206,6 +207,7 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
         )}
       </div>
 
+      <Reactions connection={send} people={room.people} you={room.you} />
       <Dock
         view={player}
         online={online}
@@ -229,6 +231,7 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
         voice={<VoiceButton {...voiceProps} onOpen={setVoiceOpen} online={online} />}
         clock={timeUp ? "Time’s up" : focus.clock && <ClockText clock={focus.clock} now={readClock} />}
       />
+      <ReactionPanel online={online} onReact={(emoji) => send.send({ type: "react", emoji })} />
       <TimerPanel focus={focus} over={timeUp} now={readClock} online={online} onChange={(change) => send.send({ type: "focus", ...change })} />
     </main>
   );

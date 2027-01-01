@@ -70,6 +70,20 @@ describe("a room", () => {
     expect(ben.state!.play).toEqual(play);
   });
 
+  test("shows a reaction to everyone inside, and nobody outside", async () => {
+    const room = await createRoom();
+    const ana = await Friend.connect(room, "Ana");
+    const ben = await Friend.connect(room, "Ben");
+    const stranger = await Friend.knock(room, "Cy", crypto.randomUUID());
+    ben.send({ type: "react", emoji: 4 });
+    const seen = (friend: Friend) => friend.messages.filter((m) => m.type === "reaction");
+    await expect.poll(() => [seen(ana), seen(ben)]).toEqual(Array(2).fill([{ type: "reaction", person: ben.state!.you, emoji: 4 }]));
+    stranger.send({ type: "react", emoji: 1 });
+    await ana.sees((s) => s.waiting.length === 1);
+    expect(seen(stranger)).toEqual([]);
+    expect(seen(ana)).toHaveLength(1);
+  });
+
   test("changes the scene for everyone, and for people who come later", async () => {
     const room = await createRoom();
     const ana = await Friend.connect(room, "Ana");

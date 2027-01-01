@@ -66,6 +66,7 @@ export function personKey(): string {
 
 export class RoomConnection {
   voice: VoiceEvents | null = null;
+  onReaction: ((person: number, emoji: number) => void) | null = null;
   private snapshot: Snapshot = { status: "connecting", company: false, failures: 0, room: null, error: null };
   private ws: WebSocket | null = null;
   private closed = false;
@@ -167,6 +168,9 @@ export class RoomConnection {
         if (this.samples.length < CLOCK_SAMPLES) this.askClock();
         break;
       }
+      case "reaction":
+        this.onReaction?.(message.person, message.emoji);
+        break;
       case "signal":
         this.voice?.signal(message.from, message.data);
         break;

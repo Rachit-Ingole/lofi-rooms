@@ -35,7 +35,7 @@ Open the address it prints. To try a room with two people on one computer, open 
 - `art/` builds the scene in 3D with Blender, in code. Each light in the room is rendered as its own layer.
 - `src/scenes/` puts those layers back together in the browser, which is how the lights can flicker, the rain can run down the glass and the plants can sway.
 - `src/ambience/` plays the background sounds. Each is a recording that loops, downloaded the first time it is switched on. The room shares which ones are on and how loud, and each person has their own overall volume.
-- `src/People.tsx` is the list of people and their tasks, and `src/Timer.tsx` is the timer, stopwatch and break status.
+- `src/People.tsx` is the list of people and their tasks, `src/Timer.tsx` is the timer, stopwatch and break status, and `src/Reactions.tsx` is the emojis people send each other, which are never saved.
 - `src/Dock.tsx` is the floating bar with its song, sound and scene panels.
 - `src/scenes/pace.ts` draws a smaller picture on computers that can't keep up. `public/_headers` tells browsers how long to keep files.
 - `cloudflare.config.ts` limits how often one visitor can make rooms or connect, so nobody can use up the free daily limit.

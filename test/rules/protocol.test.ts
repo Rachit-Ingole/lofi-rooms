@@ -27,6 +27,8 @@ test.each([
   JSON.stringify({ type: "repeat", on: 1 }),
   JSON.stringify({ type: "pick", track: 16 }),
   JSON.stringify({ type: "pick", track: 1.5 }),
+  JSON.stringify({ type: "react", emoji: 8 }),
+  JSON.stringify({ type: "react", emoji: "👋" }),
   JSON.stringify({ type: "scene", id: "moon" }),
   JSON.stringify({ type: "note", id: 1, note: "x".repeat(81) }),
   JSON.stringify({ type: "note", id: 1, note: "   " }),

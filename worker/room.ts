@@ -226,6 +226,9 @@ export class Room extends DurableObject {
         }
         break;
       }
+      case "react":
+        for (const { ws: other } of this.live()) this.send(other, { type: "reaction", person: me, emoji: message.emoji });
+        return;
       case "pick":
         this.sql.exec("UPDATE room SET track = ?, started_at = ?", message.track, Date.now());
         break;

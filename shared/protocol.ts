@@ -22,6 +22,18 @@ export const LIMITS = {
 
 export const ROOM_ID = /^[a-z0-9]{10}$/;
 
+/** What people can send with one click. Messages carry the place in this list, so add new ones at the end. */
+export const REACTIONS = [
+  ["👋", "Wave"],
+  ["👍", "Thumbs up"],
+  ["❤️", "Heart"],
+  ["😂", "Laughing"],
+  ["🎉", "Celebrate"],
+  ["💪", "You can do it"],
+  ["☕", "Coffee"],
+  ["😴", "Sleepy"],
+] as const;
+
 /** Sent on a timer to keep the connection alive. The room answers without waking up. */
 export const HEARTBEAT = "hb";
 export const HEARTBEAT_REPLY = "hb-ok";
@@ -81,6 +93,8 @@ export type ClientMessage =
   | { type: "repeat"; on: boolean }
   /** Changes the scene for everyone. */
   | { type: "scene"; id: SceneId }
+  /** Floats an emoji up everyone's screen. Nothing is saved. */
+  | { type: "react"; emoji: number }
   /** Lets someone in from the waiting room, or turns them away. */
   | { type: "answer"; id: string; yes: boolean }
   /** Takes someone out of the room. Only the host can. */
@@ -97,6 +111,7 @@ export type ServerMessage =
   | { type: "waiting"; company: boolean }
   /** The host took this person out, so end any call with them straight away. */
   | { type: "removed"; person: number }
+  | { type: "reaction"; person: number; emoji: number }
   | { type: "clock"; sentAt: number; now: number }
   | { type: "signal"; from: string; data: string }
   /** The room took this browser out of voice. */
@@ -164,6 +179,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       return typeof m.on === "boolean" ? { type: "repeat", on: m.on } : null;
     case "scene":
       return isSceneId(m.id) ? { type: "scene", id: m.id } : null;
+    case "react":
+      return Number.isInteger(m.emoji) && within(m.emoji, 0, REACTIONS.length - 1) ? { type: "react", emoji: m.emoji } : null;
     case "answer":
       return shortId(m.id) && typeof m.yes === "boolean" ? { type: "answer", id: m.id, yes: m.yes } : null;
     case "remove-person":

@@ -65,6 +65,9 @@ export function Dock(props: DockProps) {
               <path d="M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9h.01" />
             </DockButton>
           )}
+          <DockButton label="React" popover="react">
+            <path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM8.3 13.8c.8 1.5 2.1 2.3 3.7 2.3s2.9-.8 3.7-2.3M9 9.5h.01M15 9.5h.01" />
+          </DockButton>
           <DockButton label="Timer" popover="timer" text={clock}>
             <path d="M12 21a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM12 9.5v4l2.5 1.5M9.5 3h5M12 3v3" />
           </DockButton>
