@@ -38,6 +38,7 @@ Open the address it prints. To try a room with two people on one computer, open 
 - `src/People.tsx` is the list of people and their tasks, `src/Timer.tsx` is the timer, stopwatch and break status, and `src/Reactions.tsx` is the emojis people send each other, which are never saved.
 - `src/Dock.tsx` is the floating bar with its song, sound and scene panels.
 - `src/scenes/pace.ts` draws a smaller picture on computers that can't keep up. `public/_headers` tells browsers how long to keep files.
+- `about.html` and `privacy.html` are plain pages that search engines and AI tools can read. Keep them true when the site changes, along with `public/llms.txt`.
 - `cloudflare.config.ts` limits how often one visitor can make rooms or connect, so nobody can use up the free daily limit.
 
 ## Changing the music

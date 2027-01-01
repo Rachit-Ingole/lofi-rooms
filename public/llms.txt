@@ -1,0 +1,14 @@
+# Lofi Rooms
+
+> A free website for studying online with friends. One person creates a room and shares the link; everyone in it hears the same lofi song at the same moment, sees each other's tasks and timers, and can talk by voice. No account or install needed.
+
+- Up to 25 people in a room, and up to 8 in voice chat
+- 16 public domain lofi songs, three animated scenes, and background sounds such as rain
+- New people wait until someone inside lets them in
+- Rooms are deleted when nobody opens them for 30 days
+
+## Pages
+
+- [Create a room](https://lofirooms.online/)
+- [About, with common questions](https://lofirooms.online/about)
+- [Privacy](https://lofirooms.online/privacy)

@@ -35,7 +35,11 @@ function Home() {
         <p>Study with friends. Same song, same moment, and everyone’s tasks in view.</p>
         <CreateRoom />
         <p className="quiet">No account needed. If a friend sent you a link, just open it.</p>
-        {SUPPORT_URL && <a className="support" href={SUPPORT_URL} target="_blank" rel="noreferrer">Support this site</a>}
+        <nav className="links" aria-label="More">
+          <a href="/about">About</a>
+          <a href="/privacy">Privacy</a>
+          {SUPPORT_URL && <a href={SUPPORT_URL} target="_blank" rel="noreferrer">Support this site</a>}
+        </nav>
       </div>
     </main>
   );

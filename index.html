@@ -7,10 +7,58 @@
     <meta name="theme-color" content="#17152a" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
+    <meta property="og:site_name" content="Lofi Rooms" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Lofi Rooms: study with friends to lofi music" />
+    <meta property="og:description" content="Same song, same moment, and everyone’s tasks in view. Free, with no account needed." />
+    <meta property="og:image" content="https://lofirooms.online/share.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="An illustrated study room at night, with a girl at her desk by a rainy window" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Lofi Rooms",
+        "url": "https://lofirooms.online/",
+        "image": "https://lofirooms.online/share.jpg",
+        "description": "Free online study rooms where friends hear the same lofi music in sync, share tasks and timers, and talk by voice.",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript and WebGL 2",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" }
+      }
+    </script>
+    <style>
+      html { background: #17152a; }
+      .first { max-width: 34rem; margin: 12vh auto 0; padding: 0 24px; color: #f4efe6; font: 1.0625rem/1.55 system-ui, sans-serif; animation: first 0.4s 1.5s both; }
+      .first > * { margin: 0 0 16px; }
+      .first h1 { font-size: 1.75rem; line-height: 1.2; }
+      .first ul { padding-left: 20px; list-style: disc; }
+      .first a { color: #ffb35c; }
+      @keyframes first { from { opacity: 0; } }
+    </style>
     <title>Lofi Rooms: study with friends to lofi music</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- What search engines and AI tools read, and what people see if the site is slow to load. The app replaces it. -->
+      <div class="first">
+        <h1>Lofi Rooms: study with friends to lofi music</h1>
+        <p>Lofi Rooms is a free website for studying online with friends. One person creates a room and sends the link. Everyone in it hears the same lofi song at the same moment, sees each other’s tasks and timers, and can talk by voice.</p>
+        <ul>
+          <li>No account and nothing to install</li>
+          <li>16 lofi songs that play in step for everyone</li>
+          <li>Three animated scenes, with sounds such as rain and a crackling fire</li>
+          <li>Up to 25 people in a room, and up to 8 in voice chat</li>
+          <li>New people wait until someone inside lets them in</li>
+        </ul>
+        <noscript><p>Creating or joining a room needs JavaScript.</p></noscript>
+        <p><a href="/about">About Lofi Rooms</a> · <a href="/privacy">Privacy</a></p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
