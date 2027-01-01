@@ -38,12 +38,23 @@ const STALE_MS = 150_000;
 const HOST_AWAY_MS = 20_000;
 /** A room nobody opens for this long is deleted. */
 export const KEEP_MS = 30 * 24 * 60 * 60_000;
+/** A room nobody ever goes into is deleted sooner, so bots can't fill the storage. */
+export const KEEP_UNOPENED_MS = 2 * 24 * 60 * 60_000;
 /** Each connection may send a burst of this many messages, refilled at this rate. */
 const BURST = 20;
 const PER_SECOND = 2;
 /** Joining a voice chat takes several messages per person already in it, so those are counted apart. */
 const SIGNAL_BURST = 100;
 const SIGNALS_PER_SECOND = 10;
+/** Someone who ignores the limits is cut off after this many bursts' worth of extra messages. Messages count towards the free daily limit. */
+const FLOOD = 4;
+
+interface Allowance {
+  left: number;
+  at: number;
+  /** Messages over the limit since they last paused. */
+  over: number;
+}
 
 /**
  * One study room. It uses hibernating WebSockets and no running timers, so an idle room costs nothing,
@@ -54,8 +65,8 @@ const SIGNALS_PER_SECOND = 10;
 export class Room extends DurableObject {
   private sql = this.ctx.storage.sql;
   private created: boolean;
-  private allowance = new WeakMap<WebSocket, { left: number; at: number }>();
-  private signalAllowance = new WeakMap<WebSocket, { left: number; at: number }>();
+  private allowance = new WeakMap<WebSocket, Allowance>();
+  private signalAllowance = new WeakMap<WebSocket, Allowance>();
   private handingOver = false;
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
@@ -69,16 +80,18 @@ export class Room extends DurableObject {
   create(host: string | null = null): void {
     if (this.created) return;
     this.ctx.storage.transactionSync(() => {
-      this.sql.exec("CREATE TABLE room (track INTEGER NOT NULL, started_at INTEGER NOT NULL)");
-      this.sql.exec("CREATE TABLE people (id INTEGER PRIMARY KEY, key TEXT NOT NULL, name TEXT NOT NULL)");
+      // Made in one go, because every step counts towards the free plan's daily limit. Older rooms get here through upgrade().
+      this.sql.exec(`CREATE TABLE room (
+        track INTEGER NOT NULL, started_at INTEGER NOT NULL, sounds TEXT NOT NULL DEFAULT '{}', repeat_song INTEGER NOT NULL DEFAULT 0,
+        scene TEXT NOT NULL DEFAULT 'study', host TEXT, stand_in TEXT, used_at INTEGER NOT NULL)`);
+      this.sql.exec("CREATE TABLE people (id INTEGER PRIMARY KEY, key TEXT NOT NULL, name TEXT NOT NULL, focus TEXT)");
       this.sql.exec(
-        "CREATE TABLE tasks (id INTEGER PRIMARY KEY, person INTEGER NOT NULL, text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0)",
+        "CREATE TABLE tasks (id INTEGER PRIMARY KEY, person INTEGER NOT NULL, text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '')",
       );
-      this.sql.exec("INSERT INTO room VALUES (0, ?)", Date.now());
-      this.upgrade();
-      this.sql.exec("UPDATE room SET host = ?", host);
+      this.sql.exec("CREATE TABLE guests (key TEXT PRIMARY KEY)");
+      this.sql.exec("INSERT INTO room (track, started_at, host, used_at) VALUES (0, ?, ?, ?)", Date.now(), host, Date.now() + KEEP_UNOPENED_MS - KEEP_MS);
     });
-    void this.ctx.storage.setAlarm(Date.now() + KEEP_MS);
+    void this.ctx.storage.setAlarm(Date.now() + KEEP_UNOPENED_MS);
     this.created = true;
   }
 
@@ -120,14 +133,17 @@ export class Room extends DurableObject {
   }
 
   override async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    if (typeof raw !== "string" || raw.length > LIMITS.signalBytes) return;
+    if (ws.readyState !== WebSocket.OPEN) return; // Cut off, with messages still on their way
+    if (typeof raw !== "string" || raw.length > LIMITS.signalBytes) return this.cutOff(ws); // The site never sends these
     const message = parseClientMessage(raw);
     if (message?.type === "signal") {
       if (this.spend(ws, this.signalAllowance, SIGNAL_BURST, SIGNALS_PER_SECOND)) this.signal(ws, message.to, message.data);
       return;
     }
     if (!this.spend(ws, this.allowance, BURST, PER_SECOND)) {
-      return this.send(ws, { type: "error", message: "That was a lot at once. Wait a few seconds." });
+      const { over } = this.allowance.get(ws)!;
+      if (over % BURST === 1) this.send(ws, { type: "error", message: "That was a lot at once. Wait a few seconds." });
+      return;
     }
     if (!message) return this.send(ws, { type: "error", message: "The room didn't understand that." });
 
@@ -461,11 +477,20 @@ export class Room extends DurableObject {
     }
   }
 
-  private spend(ws: WebSocket, allowance: typeof this.allowance, burst: number, perSecond: number): boolean {
+  private spend(ws: WebSocket, allowance: WeakMap<WebSocket, Allowance>, burst: number, perSecond: number): boolean {
     const now = Date.now();
-    const last = allowance.get(ws) ?? { left: burst, at: now };
+    const last = allowance.get(ws) ?? { left: burst, at: now, over: 0 };
     const left = Math.min(burst, last.left + ((now - last.at) / 1000) * perSecond);
-    allowance.set(ws, { left: left >= 1 ? left - 1 : left, at: now });
-    return left >= 1;
+    const allowed = left >= 1;
+    const over = left === burst ? 0 : last.over + (allowed ? 0 : 1);
+    allowance.set(ws, { left: allowed ? left - 1 : left, at: now, over });
+    if (over > burst * FLOOD) this.cutOff(ws);
+    return allowed;
+  }
+
+  /** Ends a connection that isn't behaving like the site. A real browser would just connect again. */
+  private cutOff(ws: WebSocket): void {
+    this.leave(ws);
+    ws.close(1008, "Too many messages");
   }
 }

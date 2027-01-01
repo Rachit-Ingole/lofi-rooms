@@ -203,8 +203,28 @@ describe("a room", () => {
 
   test("slows down a connection that floods it", async () => {
     const ana = await Friend.connect(await createRoom(), "Ana");
-    for (let i = 0; i < 40; i++) ana.send({ type: "clock", sentAt: i });
-    await expect.poll(() => ana.messages.filter((m) => m.type === "error").length).toBeGreaterThan(10);
+    for (let i = 0; i < 60; i++) ana.send({ type: "clock", sentAt: i });
+    await expect.poll(() => ana.messages.filter((m) => m.type === "error").length).toBeGreaterThan(0);
+    expect(ana.messages.filter((m) => m.type === "clock").length).toBeLessThan(25);
+    expect(ana.closed).toBeNull();
+  });
+
+  test("cuts off a connection that won't stop, and friends see it leave", async () => {
+    const room = await createRoom();
+    const ana = await Friend.connect(room, "Ana");
+    const bot = await Friend.connect(room, "Bot");
+    const key = crypto.randomUUID();
+    for (let i = 0; i < 300; i++) bot.send(i % 2 ? { type: "react", emoji: 1 } : { type: "join", key, name: "Bot" });
+    await expect.poll(() => bot.closed).toBe(1008);
+    expect(bot.messages.filter((m) => m.type === "error").length).toBeLessThan(6);
+    await ana.sees((s) => s.people.length === 1);
+    expect(ana.closed).toBeNull();
+  });
+
+  test("cuts off a connection that sends something huge", async () => {
+    const bot = await Friend.connect(await createRoom(), "Bot");
+    bot.sendRaw("x".repeat(LIMITS.signalBytes + 1));
+    await expect.poll(() => bot.closed).toBe(1008);
   });
 });
 

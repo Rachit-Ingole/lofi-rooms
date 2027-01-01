@@ -17,8 +17,8 @@ export default defineConfig({
     },
     // How often one visitor can do these in a minute, so nobody can use up the free daily limit for everyone.
     env: {
-      NEW_ROOMS: bindings.rateLimit({ namespace: "1001", simple: { limit: 10, period: 60 } }),
-      CONNECTIONS: bindings.rateLimit({ namespace: "1002", simple: { limit: 120, period: 60 } }),
+      NEW_ROOMS: bindings.rateLimit({ namespace: "1001", simple: { limit: 5, period: 60 } }),
+      CONNECTIONS: bindings.rateLimit({ namespace: "1002", simple: { limit: 60, period: 60 } }),
     },
     exports: {
       Room: exports.durableObject({ storage: "sqlite" }),

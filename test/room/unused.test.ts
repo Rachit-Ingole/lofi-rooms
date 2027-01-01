@@ -2,7 +2,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { expect, test } from "vitest";
 import { CLOSE } from "../../shared/protocol.ts";
-import { KEEP_MS, Room } from "../../worker/room.ts";
+import { KEEP_MS, KEEP_UNOPENED_MS, Room } from "../../worker/room.ts";
 import { createRoom, Friend } from "./friend.ts";
 
 const HOUR = 60 * 60_000;
@@ -36,6 +36,19 @@ test("a room nobody has opened for 30 days is deleted, with everything in it", a
   expect(await alarm(room)).toBeNull();
   const late = await Friend.knock(room, "Ana");
   await expect.poll(() => late.closed).toBe(CLOSE.noSuchRoom);
+});
+
+test("a room nobody ever goes into is deleted after two days, and one with visitors isn't", async () => {
+  const [unopened, used] = [await createRoom(), await createRoom()];
+  expect((await alarm(unopened))! - Date.now()).toBeLessThanOrEqual(KEEP_UNOPENED_MS);
+  const ana = await Friend.connect(used, "Ana");
+  ana.send({ type: "add", text: "Read chapter 3" });
+  await ana.sees((s) => s.tasks.length === 1);
+  for (const room of [unopened, used]) await lastUsed(room, Date.now() - (await usedAt(room)) + KEEP_UNOPENED_MS + HOUR); // Two days later
+  ana.leave();
+  for (const room of [unopened, used]) await check(room);
+  expect(await tables(unopened)).toBe(0);
+  expect(await tables(used)).toBe(4);
 });
 
 test("a room used more recently is kept, and checked again when its 30 days are up", async () => {

@@ -6,7 +6,7 @@ type State = Extract<ServerMessage, { type: "state" }>;
 const site = "https://rooms.test";
 
 export async function createRoom(key?: string): Promise<string> {
-  const response = await exports.default.fetch(`${site}/api/rooms`, { method: "POST", body: key && JSON.stringify({ key }) });
+  const response = await exports.default.fetch(`${site}/api/rooms`, { method: "POST", headers: { Origin: site }, body: key && JSON.stringify({ key }) });
   expect(response.status).toBe(201);
   return ((await response.json()) as { id: string }).id;
 }
@@ -34,7 +34,7 @@ export class Friend {
 
   /** Connects and asks to join, without anyone answering yet. */
   static async knock(room: string, name?: string, key: string = crypto.randomUUID()): Promise<Friend> {
-    const response = await exports.default.fetch(`${site}/api/rooms/${room}/ws`, { headers: { Upgrade: "websocket" } });
+    const response = await exports.default.fetch(`${site}/api/rooms/${room}/ws`, { headers: { Upgrade: "websocket", Origin: site } });
     expect(response.status).toBe(101);
     const ws = response.webSocket!;
     const friend = new Friend(ws);
@@ -46,7 +46,10 @@ export class Friend {
   }
 
   send(message: ClientMessage): void {
-    this.ws.send(JSON.stringify(message));
+    this.sendRaw(JSON.stringify(message));
+  }
+  sendRaw(data: string): void {
+    this.ws.send(data);
   }
   leave(): void {
     this.ws.close(1000);

@@ -1,16 +1,27 @@
 import { exports } from "cloudflare:workers";
 import { expect, test } from "vitest";
 import { visitor } from "../../worker/index.ts";
+import { createRoom } from "./friend.ts";
 
-const from = (ip: string) => ({ headers: { "CF-Connecting-IP": ip } });
+const from = (ip: string) => ({ headers: { "CF-Connecting-IP": ip, Origin: "https://rooms.test" } });
 
 test("stops one visitor making rooms without end, and nobody else", async () => {
   const make = (ip: string) => exports.default.fetch("https://rooms.test/api/rooms", { method: "POST", ...from(ip) });
   const answers = [];
-  for (let i = 0; i < 25; i++) answers.push((await make("203.0.113.7")).status);
-  expect(answers.slice(0, 10)).toEqual(Array(10).fill(201));
+  for (let i = 0; i < 15; i++) answers.push((await make("203.0.113.7")).status);
+  expect(answers.slice(0, 5)).toEqual(Array(5).fill(201));
   expect(answers).toContain(429);
   expect((await make("203.0.113.8")).status).toBe(201);
+});
+
+test("only the site itself can make rooms and connect to them", async () => {
+  const room = await createRoom();
+  for (const Origin of ["https://evil.example", "https://rooms.test.evil.example", "https://notrooms.test", "null", undefined]) {
+    const ask = (path: string, method: string, headers?: Record<string, string>) =>
+      exports.default.fetch(`https://rooms.test/api/rooms${path}`, { method, headers: { ...headers, ...(Origin && { Origin }) } });
+    expect((await ask("", "POST")).status, Origin).toBe(403);
+    expect((await ask(`/${room}/ws`, "GET", { Upgrade: "websocket" })).status, Origin).toBe(403);
+  }
 });
 
 test("counts everyone in one home's IPv6 block together", () => {

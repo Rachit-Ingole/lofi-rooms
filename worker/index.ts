@@ -18,6 +18,11 @@ export function visitor(request: Request): string | null {
   return groups.slice(0, 4).join(":");
 }
 
+/** Browsers always say which site a request comes from. Other websites and simple bots stop here. */
+function fromThisSite(request: Request): boolean {
+  return request.headers.get("Origin")?.endsWith(`//${new URL(request.url).host}`) ?? false;
+}
+
 async function tooMany(limit: RateLimit, request: Request): Promise<boolean> {
   const key = visitor(request);
   return key !== null && !(await limit.limit({ key })).success;
@@ -29,6 +34,7 @@ export default {
 
     if (pathname === "/api/rooms") {
       if (request.method !== "POST") return new Response("Use POST", { status: 405, headers: { Allow: "POST" } });
+      if (!fromThisSite(request)) return new Response("Open the site to make a room", { status: 403 });
       if (await tooMany(env.NEW_ROOMS, request)) return Response.json({ error: "too-many" }, { status: 429 });
       const id = newRoomId();
       const { key } = await request.json<{ key?: unknown }>().catch(() => ({ key: null }));
@@ -45,6 +51,7 @@ export default {
     const id = pathname.match(/^\/api\/rooms\/([^/]+)\/ws$/)?.[1];
     if (id && ROOM_ID.test(id)) {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
+      if (!fromThisSite(request)) return new Response("Open the site to join a room", { status: 403 });
       if (await tooMany(env.CONNECTIONS, request)) return new Response("Too many connections", { status: 429 });
       return ctx.exports.Room.getByName(id).fetch(request);
     }
