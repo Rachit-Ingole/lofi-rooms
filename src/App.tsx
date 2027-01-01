@@ -1,20 +1,26 @@
 import { useCallback, useState, type CSSProperties } from "react";
 import { ROOM_ID } from "../shared/protocol.ts";
+import { useRaining } from "./ambience/mixer.ts";
+import { personKey } from "./connection.ts";
 import { resetTime } from "./limits.ts";
 import { Room } from "./Room.tsx";
 import { savedScene, type Scene } from "./scenes/scenes.ts";
 import { Stage, type Beat } from "./scenes/Stage.tsx";
 
+/** Where tips go, such as "https://justathanks.com/yourname". The link stays hidden while this is empty. */
+const SUPPORT_URL: string = "https://justathanks.com/lofirooms";
+
 export function App() {
   const id = location.pathname.match(/^\/r\/([^/]+)\/?$/)?.[1];
   const [scene, setScene] = useState(savedScene);
+  const raining = useRaining();
   const [beat, setBeat] = useState<Beat | null>(null);
   const show = useCallback((next: Scene) => {
     localStorage.setItem("lofi-scene", next.id);
     setScene(next);
   }, []);
   return (
-    <div style={{ "--accent": scene.accent, "--phone": scene.phone } as CSSProperties}>
+    <div style={{ "--accent": scene.accent, "--phone": (raining && scene.rain?.phone) || scene.phone } as CSSProperties}>
       <Stage scene={scene} beat={beat} />
       {id === undefined ? <Home /> : ROOM_ID.test(id) ? <Room id={id} scene={scene} onScene={show} onBeat={setBeat} /> : <MissingRoom />}
     </div>
@@ -29,6 +35,7 @@ function Home() {
         <p>Study with friends. Same song, same moment, and everyone’s tasks in view.</p>
         <CreateRoom />
         <p className="quiet">No account needed. If a friend sent you a link, just open it.</p>
+        {SUPPORT_URL && <a className="support" href={SUPPORT_URL} target="_blank" rel="noreferrer">Support this site</a>}
       </div>
     </main>
   );
@@ -54,7 +61,7 @@ function CreateRoom() {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch("/api/rooms", { method: "POST" });
+      const response = await fetch("/api/rooms", { method: "POST", body: JSON.stringify({ key: personKey() }) }) // Makes this browser the host;
       if (!response.ok) throw new Error(String(response.status));
       const { id } = (await response.json()) as { id: string };
       location.assign(`/r/${id}`);

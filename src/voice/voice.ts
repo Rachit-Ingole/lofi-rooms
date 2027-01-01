@@ -171,6 +171,10 @@ export class VoiceChat implements VoiceEvents {
     }
   }
 
+  removed(person: number): void {
+    for (const [session, entry] of this.calls) if (entry.person === person) this.hangUp(session);
+  }
+
   opened(): void {
     if (this.view.status !== "in") return;
     if (performance.now() - this.lostAt > GRACE_MS - RETURN_MS) {

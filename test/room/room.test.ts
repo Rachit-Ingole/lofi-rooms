@@ -59,6 +59,17 @@ describe("a room", () => {
     expect((await ana.sees((s) => s.play.repeat === false)).play.track).toBe(before.track + 1);
   });
 
+  test("starts a chosen song from the beginning for everyone", async () => {
+    const room = await createRoom();
+    const ana = await Friend.connect(room, "Ana");
+    const ben = await Friend.connect(room, "Ben");
+    const before = Date.now();
+    ben.send({ type: "pick", track: 7 });
+    const { play } = await ana.sees((s) => s.play.track === 7);
+    expect(play.startedAt).toBeGreaterThanOrEqual(before);
+    expect(ben.state!.play).toEqual(play);
+  });
+
   test("changes the scene for everyone, and for people who come later", async () => {
     const room = await createRoom();
     const ana = await Friend.connect(room, "Ana");
@@ -93,6 +104,19 @@ describe("a room", () => {
     await ana.sees((s) => s.people.length === 2);
     ben.leave();
     await ana.sees((s) => s.people.length === 1);
+  });
+
+  test("starts the campsite without rain, unless someone has chosen it", async () => {
+    const ana = await Friend.connect(await createRoom(), "Ana");
+    ana.send({ type: "sound", id: "crickets", level: 0.5 });
+    ana.send({ type: "scene", id: "campsite" });
+    await ana.sees((s) => s.scene === "campsite" && s.sounds.rain === 0 && s.sounds.crickets === 0.5);
+    ana.send({ type: "scene", id: "train" });
+    await ana.sees((s) => s.scene === "train" && s.sounds.rain === 0.4);
+
+    ana.send({ type: "sound", id: "rain", level: 0.6 });
+    ana.send({ type: "scene", id: "campsite" });
+    await ana.sees((s) => s.scene === "campsite" && s.sounds.rain === 0.6);
   });
 
   test("shares background sounds with everyone, and with people who come later", async () => {
@@ -177,7 +201,9 @@ test("says when a room doesn't exist", async () => {
 
 test("says when a room is full", async () => {
   const room = await createRoom();
-  await Promise.all(Array.from({ length: LIMITS.peopleHere }, () => Friend.connect(room)));
-  const extra = await Friend.connect(room);
+  const key = crypto.randomUUID();
+  await Friend.connect(room, "Ana", key);
+  await Promise.all(Array.from({ length: LIMITS.peopleHere - 1 }, () => Friend.connect(room, "Ana", key)));
+  const extra = await Friend.knock(room, "Ben");
   await expect.poll(() => extra.closed).toBe(CLOSE.full);
 });

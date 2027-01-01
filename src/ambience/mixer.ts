@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { fillLevels, FIRST_LEVELS, SOUND_IDS, type Levels, type SoundId } from "../../shared/sounds.ts";
+import { levelsIn, SOUND_IDS, type Levels, type SoundId } from "../../shared/sounds.ts";
+import { savedScene } from "../scenes/scenes.ts";
 import { LOOP_SECONDS, renderVinyl, SPARE_SECONDS } from "./sounds.ts";
 
 const FADE_S = 0.5;
@@ -10,6 +11,8 @@ const CONFIRM_MS = 3000;
 const OWN_VOLUME = "lofi-background";
 
 const RETRY_MS = 5000;
+/** Unpacked, a sound takes about 15 MB of memory, so let go of it once it has been off for a while. */
+const FORGET_MS = 60_000;
 
 const loudness = (level: number) => level ** 1.6; // Closer to how loudness is heard than a straight line.
 
@@ -27,7 +30,7 @@ async function load(context: AudioContext, id: SoundId): Promise<AudioBuffer> {
 
 /** Plays the background sounds. The room shares which ones are on and how loud; your own volume is only yours. */
 class Mixer {
-  private levels = fillLevels(FIRST_LEVELS);
+  private levels = levelsIn(savedScene().id, {});
   /** The sounds in the current scene. The others keep their levels for when it changes back. */
   private heard: ReadonlySet<SoundId> = new Set();
   private room = this.levels;
@@ -43,6 +46,7 @@ class Mixer {
   private playing = new Map<SoundId, { source: AudioBufferSourceNode; gain: GainNode; startedAt: number }>();
   /** Fetched the first time each sound is switched on. */
   private buffers = new Map<SoundId, AudioBuffer | "loading">();
+  private forgetting = new Map<SoundId, number>();
   private listeners = new Set<() => void>();
 
   subscribe = (listener: () => void): (() => void) => {
@@ -144,12 +148,14 @@ class Mixer {
       now.gain.gain.setTargetAtTime(0, context.currentTime, FADE_S / 4);
       now.source.stop(context.currentTime + FADE_S);
       this.playing.delete(id);
+      this.forgetting.set(id, window.setTimeout(() => this.buffers.delete(id), FORGET_MS));
       return;
     }
     if (now) {
       now.gain.gain.setTargetAtTime(loudness(level), context.currentTime, 0.05);
       return;
     }
+    clearTimeout(this.forgetting.get(id));
     const buffer = this.buffers.get(id);
     if (!buffer) this.fetch(context, id);
     if (!buffer || buffer === "loading") return;
@@ -182,4 +188,5 @@ class Mixer {
 
 export const mixer = new Mixer();
 export const useLevels = (): Levels => useSyncExternalStore(mixer.subscribe, mixer.getLevels);
+export const useRaining = (): boolean => useSyncExternalStore(mixer.subscribe, () => mixer.getLevels().rain > 0);
 export const useOwnVolume = (): number => useSyncExternalStore(mixer.subscribe, mixer.getOwnVolume);

@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PLAYLIST } from "../shared/playlist.ts";
 import { LIMITS } from "../shared/protocol.ts";
-import { mixer } from "./ambience/mixer.ts";
+import { mixer, useRaining } from "./ambience/mixer.ts";
 import { MissingRoom } from "./App.tsx";
 import { RoomConnection, type Snapshot } from "./connection.ts";
 import { Dock } from "./Dock.tsx";
+import { Door, Outside } from "./Door.tsx";
 import { resetTime } from "./limits.ts";
 import { People } from "./People.tsx";
 import { RoomPlayer, type PlayerView } from "./player.ts";
-import { SCENES, type Scene } from "./scenes/scenes.ts";
+import { SCENES, spotsIn, type Scene } from "./scenes/scenes.ts";
 import { Hotspots, type Beat } from "./scenes/Stage.tsx";
 import { ClockText, TimerPanel, useAlarm } from "./Timer.tsx";
 import { useIdle } from "./useIdle.ts";
@@ -104,13 +105,22 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
     if (roomState) mixer.sync(roomState.sounds);
   }, [roomState]);
 
+  const inside = roomState !== null;
+  useEffect(() => {
+    if (inside) return () => { // Removed, so go quiet
+      audio.current?.stop();
+      chat.current?.leave();
+    };
+  }, [inside]);
+
   const sceneId = roomState?.scene;
   useEffect(() => {
     const shared = SCENES.find((s) => s.id === sceneId);
     if (shared) onScene(shared);
   }, [sceneId, onScene]);
 
-  useEffect(() => mixer.hearOnly(scene.spots.map((s) => s.sound)), [scene]);
+  const raining = useRaining();
+  useEffect(() => mixer.hearOnly(inside ? spotsIn(scene, raining).map((s) => s.sound) : []), [scene, inside, raining]);
 
   // Something needs saying, such as a microphone that was unplugged.
   useEffect(() => {
@@ -139,6 +149,10 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
     );
   }
 
+  if (snapshot?.status === "waiting" || snapshot?.status === "refused" || snapshot?.status === "removed") {
+    return <Outside status={snapshot.status} name={name} company={snapshot.company} />;
+  }
+
   const room = snapshot?.room;
   if (!room) {
     return (
@@ -160,17 +174,21 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
   return (
     <main className="room" data-idle={idle || undefined}>
       <Hotspots scene={scene} disabled={!online} />
-      {problem && <p className="notice" role="alert">{problem}</p>}
+      <div className="middle">
+        <Door waiting={room.waiting} online={online} onAnswer={(visitor, yes) => send.send({ type: "answer", id: visitor.id, yes })} />
+        {problem && <p className="notice" role="alert">{problem}</p>}
+      </div>
 
       <div className="tops">
         <VoicePanel {...voiceProps} you={room.you} />
         {tasksOpen && (
           <People
-            people={room.people} tasks={room.tasks} you={room.you} online={online} now={readClock}
+            people={room.people} tasks={room.tasks} you={room.you} host={room.host} online={online} now={readClock}
             onAdd={(text) => send.send({ type: "add", text })}
             onTick={(task) => send.send({ type: "tick", id: task.id, done: !task.done })}
             onNote={(task, note) => send.send({ type: "note", id: task.id, note })}
             onRemove={(task) => send.send({ type: "remove", id: task.id })}
+            onRemovePerson={(person) => send.send({ type: "remove-person", id: person.id })}
           />
         )}
       </div>
@@ -188,6 +206,13 @@ function LiveRoom({ id, name, scene, onScene, onBeat }: RoomProps & { name: stri
           mixer.start();
         }}
         onPause={() => audio.current?.stop()}
+        onPick={(track) => {
+          send.send({ type: "pick", track });
+          const now = readClock();
+          if (now !== null) audio.current?.setPlay({ ...room.play, track, startedAt: now }); // Without waiting for the room to answer
+          audio.current?.start(); // Whoever picks a song wants to hear it
+          mixer.start();
+        }}
         repeat={room.play.repeat ?? false}
         onRepeat={() => send.send({ type: "repeat", on: !room.play.repeat })}
         onSkip={() => send.send({ type: "skip", from: room.play.startedAt })}

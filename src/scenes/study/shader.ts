@@ -4,8 +4,11 @@ export const STUDY = fragment(GLASS, `
 const vec2 HEAD = vec2(0.447, 0.545), CAT = vec2(0.905, 0.63);
 
 vec3 outside(vec2 p, float blurry) {
+  vec4 b = textureLod(city, p, blurry);
+  vec3 c = vec3(0);
+  if (b.a < 0.999) { // Behind solid buildings there is no sky to paint
   float up = clamp(1.0 - p.y / 0.5, 0.0, 1.0);
-  vec3 c = mix(vec3(0.075, 0.095, 0.27), vec3(0.008, 0.014, 0.07), pow(up, 0.7));
+  c = mix(vec3(0.075, 0.095, 0.27), vec3(0.008, 0.014, 0.07), pow(up, 0.7));
   c += vec3(0.15, 0.06, 0.09) * exp(-up * 6.0);
   float clear = 1.0 - 0.75 * rain;
   vec2 g = p * vec2(150.0, 85.0), cell = floor(g);
@@ -19,7 +22,7 @@ vec3 outside(vec2 p, float blurry) {
   c = mix(c, mix(vec3(0.018, 0.024, 0.085), vec3(0.085, 0.09, 0.22), lit) * (1.0 + 0.4 * exp(-moon * 6.0)), cloud * 0.85);
   c += flash * vec3(0.75, 0.82, 1.3) * (0.4 + cloud);
 
-  vec4 b = textureLod(city, p, blurry);
+  }
   vec3 town = decode(b.rgb) * 0.8;
   float bright = smoothstep(0.25, 0.7, max(town.r, town.b * 0.7));
   vec2 room = floor(p * vec2(260.0, 150.0));
@@ -70,7 +73,8 @@ void main() {
   c += vec3(0.3, 0.2, 0.16) * shine(p, vec2(0.0894, 0.6715), vec2(0.0325, 0.0), vec2(-0.0023, -0.0092));
   c += vec3(0.5, 0.5, 0.62) * steam(p, vec2(0.5772, 0.572), 1.0);
   // Dust in the lamplight
-  for (int i = 0; i < 9; i++) {
+  bool lamplit = uv.x > 0.24 && uv.x < 0.6 && uv.y > 0.41 && uv.y < 0.75;
+  for (int i = 0; lamplit && i < 9; i++) {
     float k = float(i), a = hash(vec2(k, 2.0)), b = hash(vec2(k, 7.0));
     vec2 m = vec2(0.27 + 0.3 * a + 0.02 * sin(time * 0.13 + k * 2.0), 0.42 + 0.32 * fract(b - time * 0.006 * (0.5 + a)));
     c += vec3(1.0, 0.68, 0.36) * 0.35 * smoothstep(0.0021, 0.0004, length((uv - m) * WIDE)) * (0.5 + 0.5 * sin(time * 0.6 + k * 1.7));

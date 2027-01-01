@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { elapsed, isOver, LONGEST_TIMER, MINUTE, shownSeconds, switchPhase, type Clock, type Focus, type FocusChange, type Phase } from "../shared/focus.ts";
+import { prepareBell, ring } from "./bell.ts";
 
 type Now = () => number | null;
 
@@ -43,24 +44,6 @@ export function ClockText({ clock, now, before = "" }: { clock: Clock | null; no
   if (!clock || seconds === null || (clock.length !== null && seconds === 0)) return null;
   const paused = clock.startedAt === null;
   return <span className="clock">{before}{paused && <i role="img" aria-label="Paused" title="Paused" />}{format(seconds)}</span>;
-}
-
-let bell: AudioContext | null = null;
-
-function ring(): void {
-  if (!bell) return;
-  void bell.resume();
-  [659.3, 830.6, 987.8].forEach((pitch, i) => {
-    const at = bell!.currentTime + 0.05 + i * 0.22;
-    const tone = new OscillatorNode(bell!, { frequency: pitch });
-    const gain = new GainNode(bell!, { gain: 0 });
-    gain.gain.setValueAtTime(0, at);
-    gain.gain.linearRampToValueAtTime(0.18, at + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + 1.6);
-    tone.connect(gain).connect(bell!.destination);
-    tone.start(at);
-    tone.stop(at + 1.7);
-  });
 }
 
 /** Rings when your own timer ends. Returns whether it has ended. */
@@ -117,14 +100,13 @@ export function TimerPanel({ focus, over, now, online, onChange }: TimerProps) {
   function goTo(next: Phase) {
     const time = now();
     if (next === phase || time === null) return;
-    bell ??= new AudioContext();
+    prepareBell();
     onChange(switchPhase(focus, next, lengths[next] * MINUTE, time));
   }
   function startOrPause() {
     const time = now();
     if (time === null) return;
-    bell ??= new AudioContext(); // From a click, so the browser lets it ring later
-    void bell.resume();
+    prepareBell(); // From a click, so the browser lets it ring later
     if (!clock) onChange({ phase, clock: { length: stopwatch ? null : minutes * MINUTE, spent: 0, running: true } });
     else onChange({ phase, clock: { length: clock.length, spent: elapsed(clock, time), running: !running } });
   }

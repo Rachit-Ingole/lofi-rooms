@@ -17,13 +17,17 @@ interface PeopleProps extends TaskActions {
   people: Person[];
   tasks: Task[];
   you: number;
+  /** Whoever made the room, or a stand-in while they're away. Only the host can remove people. */
+  host: number | null;
   online: boolean;
   now: () => number | null;
+  onRemovePerson: (person: Person) => void;
 }
 
 /** Everyone in the room. Only one person's tasks are open at a time, so the list stays short. */
-export function People({ people, tasks, you, online, now, ...actions }: PeopleProps) {
+export function People({ people, tasks, you, host, online, now, onRemovePerson, ...actions }: PeopleProps) {
   const [open, setOpen] = useState<number | null>(you);
+  const [leaving, setLeaving] = useState<Person | null>(null);
   const order = (p: Person) => (p.id === you ? 0 : p.here ? 1 : 2);
   const sorted = [...people].sort((a, b) => order(a) - order(b));
   return (
@@ -33,15 +37,22 @@ export function People({ people, tasks, you, online, now, ...actions }: PeoplePr
           key={person.id} person={person} tasks={tasks.filter((t) => t.person === person.id)} now={now}
           open={open === person.id} onOpen={(wanted) => setOpen(wanted ? person.id : null)}
           online={online} mine={person.id === you ? actions : null}
+          host={person.id === host} onRemove={you === host && person.id !== you ? () => setLeaving(person) : null}
         />
       ))}
-      {people.length === 1 && <p className="quiet">Just you so far. Press Invite and send the link to a friend.</p>}
+      {people.length === 1 && <p className="quiet">Just you so far. Press Invite and send the link to a friend. You’ll be asked before they come in.</p>}
+      {leaving && (
+        <RemoveDialog
+          person={leaving} onClose={() => setLeaving(null)}
+          onRemove={() => onRemovePerson(leaving)}
+        />
+      )}
     </section>
   );
 }
 
-function PersonTasks(props: { person: Person; tasks: Task[]; open: boolean; onOpen: (open: boolean) => void; online: boolean; mine: TaskActions | null; now: () => number | null }) {
-  const { person, tasks, open, onOpen, online, mine, now } = props;
+function PersonTasks(props: { person: Person; tasks: Task[]; open: boolean; onOpen: (open: boolean) => void; online: boolean; mine: TaskActions | null; now: () => number | null; host: boolean; onRemove: (() => void) | null }) {
+  const { person, tasks, open, onOpen, online, mine, now, host, onRemove } = props;
   const done = tasks.filter((t) => t.done).length;
   const opens = mine !== null || tasks.length > 0;
   const status = (
@@ -55,12 +66,17 @@ function PersonTasks(props: { person: Person; tasks: Task[]; open: boolean; onOp
       <div className="head" data-opens={opens || undefined}>
         <div className="name">
           <h2>
-            <button onClick={() => onOpen(!open)} disabled={!opens} aria-expanded={opens ? open : undefined}>{person.name}{mine && <small> you</small>}</button>
+            <button onClick={() => onOpen(!open)} disabled={!opens} aria-expanded={opens ? open : undefined}>{person.name}{mine && <small> you</small>}{host && <small>{mine ? ", host" : " host"}</small>}</button>
           </h2>
           {mine ? <button className="status" popoverTarget="timer" title="Timer and status">{status}</button> : <p className="status">{status}</p>}
         </div>
         {tasks.length > 0 && <small aria-label={`${done} of ${tasks.length} tasks done`}>{done}/{tasks.length}</small>}
         {opens && <Icon><path d="M7 10l5 5 5-5" /></Icon>}
+        {onRemove && (
+          <button className="kick" title="Remove from the room" aria-label={`Remove ${person.name} from the room`} disabled={!online} onClick={onRemove}>
+            <Icon><path d="M10 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM4 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M15.5 11H21" /></Icon>
+          </button>
+        )}
       </div>
       {open && opens && (
         <>
@@ -69,6 +85,23 @@ function PersonTasks(props: { person: Person; tasks: Task[]; open: boolean; onOp
         </>
       )}
     </article>
+  );
+}
+
+function RemoveDialog({ person, onClose, onRemove }: { person: Person; onClose: () => void; onRemove: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => dialog.current?.showModal(), []);
+  return (
+    <dialog ref={dialog} className="card warning" aria-labelledby="remove-title" onClose={onClose}>
+      <form method="dialog" onSubmit={onRemove}>
+        <h2 id="remove-title">Remove {person.name}?</h2>
+        <p>Their tasks in this room are deleted too. To come back, they’d have to be let in again.</p>
+        <div>
+          <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Cancel</button>
+          <button className="primary">Remove</button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 

@@ -6,7 +6,7 @@ const HELPERS = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 color;
 uniform sampler2D sky, lamp, screen, fairy, lantern, lines, moves, city;
-uniform float time, rain, flash, typing, keys, vinyl, purr, trains, nod, fire, crickets;
+uniform float time, rain, flash, typing, keys, vinyl, purr, trains, nod, fire, crickets, inside;
 uniform vec2 look;
 const vec2 WIDE = vec2(1.778, 1.0);
 
@@ -46,22 +46,27 @@ vec2 alive(vec2 p, float wind, vec2 head, vec2 cat, vec2 hands) {
 
 /** Light sliding round a record. right and back are where its edges are, seen from its middle. */
 float shine(vec2 p, vec2 middle, vec2 right, vec2 back) {
+  if (vinyl == 0.0) return 0.0;
   p -= middle;
   float b = p.y / back.y;
   vec2 disc = vec2((p.x - b * back.x) / right.x, b);
   float r = length(disc);
+  if (r > 0.96) return 0.0;
   return vinyl * step(r, 0.96) * step(0.3, r) * pow(abs(cos(atan(disc.y, disc.x) - time * 3.5)), 14.0);
 }
 
 float steam(vec2 p, vec2 from, float size) {
   vec2 s = (p - from) * WIDE / size; float rise = -s.y;
+  float here = smoothstep(0.0, 0.012, rise) * smoothstep(0.065, 0.015, rise) * smoothstep(0.011 + rise * 0.1, 0.0, abs(s.x));
+  if (rise < 0.0 || rise > 0.065 || here <= 0.0) return 0.0;
   float wisp = fbm(vec2(s.x * 42.0 + sin(rise * 50.0 - time * 1.1) * 0.7, rise * 24.0 - time * 0.75));
-  return smoothstep(0.42, 0.8, wisp) * smoothstep(0.0, 0.012, rise) * smoothstep(0.065, 0.015, rise) * smoothstep(0.011 + rise * 0.1, 0.0, abs(s.x)) * 0.32;
+  return smoothstep(0.42, 0.8, wisp) * here * 0.32;
 }
 
 /** Rain falling through the air, in three depths. */
 float falling(vec2 p) {
   float sum = 0.0;
+  if (rain == 0.0) return sum;
   for (int n = 0; n < 3; n++) {
     float k = float(n), s = 70.0 + 45.0 * k;
     vec2 q = vec2(p.x * s + p.y * 9.0, p.y * (3.6 + k) - time * (3.4 - 0.6 * k));
@@ -116,6 +121,19 @@ vec3 drops(vec2 p, float amount) {
   return sum;
 }
 `;
+
+/** The same as `hash` in the drawing code, for numbers that can be worked out once instead of for every dot. */
+export function hash(x: number, y: number): number {
+  const mix = (n: number) => (Math.imul(n, 1664525) + 1013904223) >>> 0;
+  let [a, b] = new Uint32Array(new Float32Array([x, y]).buffer).map(mix) as unknown as [number, number];
+  for (let i = 0; i < 2; i++) {
+    a = (a + Math.imul(b, 1664525)) >>> 0;
+    b = (b + Math.imul(a, 1664525)) >>> 0;
+    a = (a ^ (a >>> 16)) >>> 0;
+    b = (b ^ (b >>> 16)) >>> 0;
+  }
+  return (a >>> 8) / 16777216;
+}
 
 /** Completes a scene's own drawing code. y runs downwards, as in the pictures. */
 export const fragment = (...parts: string[]): string => HELPERS + parts.join("\n");

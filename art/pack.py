@@ -7,13 +7,14 @@ from PIL import Image
 from finish import finish, ink, load, paint
 
 src, name = sys.argv[1:3]
-out = f"public/scenes/{name}"
+out = f"public/scenes/{name}".replace("_rain", "/rain")
 os.makedirs(out, exist_ok=True)
 
 # view: the render behind the scene. sway: which things the air moves, and how much.
 SCENES = dict(
     study=dict(view="city", sway={3: 1, 2: 0.35}, sky_ends=0.56),  # The sky also shows through gaps in the floorboards
     campsite=dict(view="campsite_hills", sway={3: 1, 2: 0.3, 41: 0.3, 40: 0.12}, sky_ends=0.75),
+    campsite_rain=dict(sway={3: 1, 2: 0.3, 41: 0.3, 40: 0.12}, sky_ends=0.75),  # Shares the view. The fire is out, so it has no light
     train=dict(view="train_view", sway={3: 1, 2: 0.45}, sky_ends=0.62),
 )
 scene = SCENES[name]
@@ -48,6 +49,7 @@ one = lambda *n: np.isin(np.round(ids), n)
 ids[int(h * scene["sky_ends"]):][ids[int(h * scene["sky_ends"]):] == 1] = 0
 
 for g in ("sky", "lamp", "screen", "fairy", "lantern"):
+    if g == "lamp" and "view" not in scene: continue
     layer = encode(bloom(rgb(g), w))
     save(g, layer if g == "screen" else paint(layer, max(2, round(w / 640))), 84 if g in ("sky", "lamp") else 78)
 
@@ -59,10 +61,11 @@ near = cv2.GaussianBlur(cv2.dilate(near, np.ones((9, 9))), (0, 0), 9 * w / 1920)
 small = lambda a: cv2.resize(a, (480, 270), interpolation=cv2.INTER_AREA)
 save_map("moves", np.dstack([small(near), small(soft(one(9), 5)), small(soft(one(10, 14, 15, 16), 5))]), 84)
 
-z, get, rgb = load(f"{src}/{scene['view']}.npz")
-cover = np.clip(get("cover.V"), 0, 1)
-city = encode(paint(rgb("city"), 2))
-save("city", np.dstack([city, cover]), 84)
+if "view" in scene:
+    z, get, rgb = load(f"{src}/{scene['view']}.npz")
+    cover = np.clip(get("cover.V"), 0, 1)
+    city = encode(paint(rgb("city"), 2))
+    save("city", np.dstack([city, cover]), 84)
 
 if name == "study":
     z, get, rgb = load(f"{src}/robot.npz")

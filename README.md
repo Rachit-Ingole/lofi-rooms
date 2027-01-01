@@ -27,6 +27,7 @@ Open the address it prints. To try a room with two people on one computer, open 
 ## How it works
 
 - `worker/room.ts` is the room. Each room is its own Durable Object, which stores the tasks, timers, background sound levels and when the current song started. It sleeps when nobody is doing anything.
+- New people wait outside until someone in the room lets them in (`src/Door.tsx`). The room remembers them by a private key their browser keeps, so there are no accounts. Whoever made the room is its host and can remove people. If they leave, whoever has been there longest stands in for them.
 - `shared/playback.ts` works out which song is on, and since when. The room and every browser use the same function.
 - `src/player.ts` keeps the music in sync. It downloads each song whole before playing it, because Cloudflare's static files can't be started from the middle.
 - `src/voice/` is the voice chat. Voices go straight from browser to browser (WebRTC), so they cost nothing to run. The room only passes on the messages that set up each call. Up to 8 people can be in voice at once.
@@ -35,7 +36,8 @@ Open the address it prints. To try a room with two people on one computer, open 
 - `src/scenes/` puts those layers back together in the browser, which is how the lights can flicker, the rain can run down the glass and the plants can sway.
 - `src/ambience/` plays the background sounds. Each is a recording that loops, downloaded the first time it is switched on. The room shares which ones are on and how loud, and each person has their own overall volume.
 - `src/People.tsx` is the list of people and their tasks, and `src/Timer.tsx` is the timer, stopwatch and break status.
-- `src/Dock.tsx` is the floating bar with its sound and scene panels.
+- `src/Dock.tsx` is the floating bar with its song, sound and scene panels.
+- `src/scenes/pace.ts` draws a smaller picture on computers that can't keep up. `public/_headers` tells browsers how long to keep files.
 
 ## Changing the music
 
@@ -55,6 +57,8 @@ You need Blender 5.1, and Python with `numpy`, `opencv-python` and `pillow`.
 4. Run `python art/pack.py out study` to make the files in `public/scenes/study`.
 
 If you move something, its position in `src/scenes/scenes.ts` and at the top of `src/scenes/study/shader.ts` may need to follow. The render prints the new positions as `ANCHOR` lines.
+
+The campsite has a second version for rain, `art/campsite_rain.py`, with the fire out and everyone in the tent. Render and pack it like a scene, and the page fades between the two.
 
 ## Licence
 

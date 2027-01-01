@@ -7,12 +7,15 @@ import {
   type Person,
   type ServerMessage,
   type Task,
+  type Visitor,
 } from "../shared/protocol.ts";
 import type { SceneId } from "../shared/scenes.ts";
 import type { Levels } from "../shared/sounds.ts";
 
 export interface RoomState {
   you: number;
+  host: number | null;
+  waiting: Visitor[];
   play: Play;
   people: Person[];
   tasks: Task[];
@@ -21,7 +24,9 @@ export interface RoomState {
 }
 
 export interface Snapshot {
-  status: "connecting" | "open" | "lost" | "missing" | "full";
+  status: "connecting" | "open" | "lost" | "missing" | "full" | "waiting" | "refused" | "removed";
+  /** While waiting outside: whether anyone is inside to answer. */
+  company: boolean;
   /** Failed attempts in a row since the last working connection. */
   failures: number;
   room: RoomState | null;
@@ -34,15 +39,24 @@ export interface VoiceEvents {
   opened(): void;
   lost(): void;
   signal(from: string, data: string): void;
+  /** The host took this person out of the room. */
+  removed(person: number): void;
   ended(reason: "full" | "moved"): void;
 }
 
 const HEARTBEAT_MS = 45_000;
 const REPLY_MS = 10_000;
 const CLOCK_SAMPLES = 5;
+/** Trying again on its own won't help with these. */
+const FINAL: Record<number, Snapshot["status"]> = {
+  [CLOSE.noSuchRoom]: "missing",
+  [CLOSE.full]: "full",
+  [CLOSE.refused]: "refused",
+  [CLOSE.removed]: "removed",
+};
 
 /** A private value that lets this browser come back to a room as the same person. */
-function personKey(): string {
+export function personKey(): string {
   const saved = localStorage.getItem("lofi-key");
   if (saved) return saved;
   const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -52,7 +66,7 @@ function personKey(): string {
 
 export class RoomConnection {
   voice: VoiceEvents | null = null;
-  private snapshot: Snapshot = { status: "connecting", failures: 0, room: null, error: null };
+  private snapshot: Snapshot = { status: "connecting", company: false, failures: 0, room: null, error: null };
   private ws: WebSocket | null = null;
   private closed = false;
   private retry?: number;
@@ -114,9 +128,10 @@ export class RoomConnection {
       this.receive(JSON.parse(event.data) as ServerMessage);
     };
     ws.onclose = (event) => {
-      if (event.code === CLOSE.noSuchRoom || event.code === CLOSE.full) {
+      const final = FINAL[event.code];
+      if (final) {
         this.stopTimers();
-        this.update({ status: event.code === CLOSE.full ? "full" : "missing" });
+        this.update({ status: final, room: null });
         this.ws = null;
       } else {
         this.drop(ws);
@@ -131,6 +146,12 @@ export class RoomConnection {
         this.update({ status: "open", failures: 0, room });
         break;
       }
+      case "waiting":
+        this.update({ status: "waiting", failures: 0, room: null, company: message.company });
+        break;
+      case "removed":
+        this.voice?.removed(message.person);
+        break;
       case "clock": {
         // Assume the reply took as long as the question. The quickest trip gives the best estimate.
         const received = performance.now();

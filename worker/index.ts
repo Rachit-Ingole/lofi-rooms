@@ -1,4 +1,4 @@
-import { ROOM_ID } from "../shared/protocol.ts";
+import { isKey, ROOM_ID } from "../shared/protocol.ts";
 
 export { Room } from "./room.ts";
 
@@ -15,8 +15,9 @@ export default {
     if (pathname === "/api/rooms") {
       if (request.method !== "POST") return new Response("Use POST", { status: 405, headers: { Allow: "POST" } });
       const id = newRoomId();
+      const { key } = await request.json<{ key?: unknown }>().catch(() => ({ key: null }));
       try {
-        await ctx.exports.Room.getByName(id).create();
+        await ctx.exports.Room.getByName(id).create(isKey(key) ? key : null);
       } catch (error) {
         // Most likely the free plan's daily limit.
         console.error("Could not create a room", error);

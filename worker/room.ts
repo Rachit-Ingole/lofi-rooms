@@ -15,7 +15,7 @@ import {
   type Voice,
 } from "../shared/protocol.ts";
 import type { SceneId } from "../shared/scenes.ts";
-import { fillLevels, FIRST_LEVELS, type Levels } from "../shared/sounds.ts";
+import { levelsIn, type Levels } from "../shared/sounds.ts";
 
 /** Kept on each connection so it survives hibernation. */
 interface Attachment {
@@ -24,8 +24,18 @@ interface Attachment {
   voice: Voice | null;
 }
 
+/** The same, for someone who hasn't been let in yet. */
+interface Outside {
+  id: string;
+  key: string;
+  name: string;
+  joinedAt: number;
+}
+
 /** A connection with no heartbeat for this long is treated as gone. */
 const STALE_MS = 150_000;
+/** How long the host can be gone before someone else takes over. Long enough for a reload or a dropped connection. */
+const HOST_AWAY_MS = 20_000;
 /** Each connection may send a burst of this many messages, refilled at this rate. */
 const BURST = 20;
 const PER_SECOND = 2;
@@ -42,6 +52,7 @@ export class Room extends DurableObject {
   private created: boolean;
   private allowance = new WeakMap<WebSocket, { left: number; at: number }>();
   private signalAllowance = new WeakMap<WebSocket, { left: number; at: number }>();
+  private handingOver = false;
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
@@ -50,7 +61,8 @@ export class Room extends DurableObject {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(HEARTBEAT, HEARTBEAT_REPLY));
   }
 
-  create(): void {
+  /** `host` is the private key of whoever made the room. */
+  create(host: string | null = null): void {
     if (this.created) return;
     this.ctx.storage.transactionSync(() => {
       this.sql.exec("CREATE TABLE room (track INTEGER NOT NULL, started_at INTEGER NOT NULL)");
@@ -60,6 +72,7 @@ export class Room extends DurableObject {
       );
       this.sql.exec("INSERT INTO room VALUES (0, ?)", Date.now());
       this.upgrade();
+      this.sql.exec("UPDATE room SET host = ?", host);
     });
     this.created = true;
   }
@@ -70,21 +83,29 @@ export class Room extends DurableObject {
     if (!has.has("sounds")) {
       this.sql.exec("ALTER TABLE tasks ADD COLUMN note TEXT NOT NULL DEFAULT ''");
       this.sql.exec("ALTER TABLE people ADD COLUMN focus TEXT"); // Null means working, with no clock
-      this.sql.exec(`ALTER TABLE room ADD COLUMN sounds TEXT NOT NULL DEFAULT '${JSON.stringify(FIRST_LEVELS)}'`);
+      this.sql.exec(`ALTER TABLE room ADD COLUMN sounds TEXT NOT NULL DEFAULT '{}'`);
     }
     if (!has.has("repeat_song")) this.sql.exec("ALTER TABLE room ADD COLUMN repeat_song INTEGER NOT NULL DEFAULT 0");
     if (!has.has("scene")) this.sql.exec("ALTER TABLE room ADD COLUMN scene TEXT NOT NULL DEFAULT 'study'");
+    if (!has.has("host")) {
+      this.sql.exec("ALTER TABLE room ADD COLUMN host TEXT"); // Whoever made the room. Null until the next person comes in
+      this.sql.exec("ALTER TABLE room ADD COLUMN stand_in TEXT"); // Host while they are away
+      this.sql.exec("CREATE TABLE guests (key TEXT PRIMARY KEY)"); // Everyone who has been let in
+      this.sql.exec("INSERT OR IGNORE INTO guests SELECT key FROM people");
+    }
   }
 
   override async fetch(_request: Request): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
     // A browser can't read why a WebSocket was refused, so accept it and close it with a reason.
-    if (!this.created || this.ctx.getWebSockets().length >= LIMITS.peopleHere) {
-      server.accept();
-      if (this.created) server.close(CLOSE.full, "This room is full");
-      else server.close(CLOSE.noSuchRoom, "No such room");
-    } else {
+    if (this.created) {
+      const all = this.ctx.getWebSockets();
+      // Strangers can't use up the space: people outside make way for new connections.
+      if (all.length >= LIMITS.peopleHere + LIMITS.waiting) all.find((ws) => !this.attachment(ws))?.close(CLOSE.full, "Too many waiting");
       this.ctx.acceptWebSocket(server);
+    } else {
+      server.accept();
+      server.close(CLOSE.noSuchRoom, "No such room");
     }
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -121,6 +142,17 @@ export class Room extends DurableObject {
     this.leave(ws);
   }
 
+  /** The host has been away for a while, so whoever has been here longest takes over. */
+  override async alarm(): Promise<void> {
+    this.handingOver = false;
+    const live = this.live();
+    const host = this.host();
+    if (live.length === 0 || live.some((c) => c.info.person === host)) return;
+    const next = live.reduce((a, b) => (b.info.joinedAt < a.info.joinedAt ? b : a)).info.person;
+    this.sql.exec("UPDATE room SET stand_in = (SELECT key FROM people WHERE id = ?)", next);
+    this.broadcast();
+  }
+
   private handle(ws: WebSocket, message: ClientMessage): void {
     if (message.type === "clock") return this.send(ws, { type: "clock", sentAt: message.sentAt, now: Date.now() });
     if (message.type === "join") return this.join(ws, message.key, message.name);
@@ -148,7 +180,7 @@ export class Room extends DurableObject {
         this.sql.exec("UPDATE tasks SET note = ? WHERE id = ? AND person = ?", message.note, message.id, me);
         break;
       case "sound":
-        this.sql.exec("UPDATE room SET sounds = ?", JSON.stringify({ ...this.sounds(), [message.id]: message.level }));
+        this.sql.exec("UPDATE room SET sounds = ?", JSON.stringify({ ...this.chosenSounds(), [message.id]: message.level }));
         break;
       case "focus": {
         const { phase, clock } = message;
@@ -166,6 +198,9 @@ export class Room extends DurableObject {
         }
         break;
       }
+      case "pick":
+        this.sql.exec("UPDATE room SET track = ?, started_at = ?", message.track, Date.now());
+        break;
       case "repeat": {
         // Settle which song is on first, because the old and new ways of playing would disagree about the past.
         const current = this.play();
@@ -175,11 +210,72 @@ export class Room extends DurableObject {
       case "scene":
         this.sql.exec("UPDATE room SET scene = ?", message.id);
         break;
+      case "answer":
+        this.answer(message.id, message.yes);
+        break;
+      case "remove-person":
+        if (me !== this.host() || message.id === me) return;
+        this.removePerson(message.id);
+        break;
     }
     this.broadcast();
   }
 
   private join(ws: WebSocket, key: string, name: string): void {
+    if (this.live().filter((c) => c.ws !== ws).length >= LIMITS.peopleHere) return ws.close(CLOSE.full, "This room is full");
+    if (this.mayEnter(key)) this.enter(ws, key, name);
+    else {
+      const others = new Set(this.outside().filter((c) => c.ws !== ws).map((c) => c.info.key));
+      if (!others.has(key) && others.size >= LIMITS.waiting) return ws.close(CLOSE.full, "Too many waiting");
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+      ws.serializeAttachment({ id, key, name, joinedAt: Date.now() } satisfies Outside);
+    }
+    this.broadcast();
+  }
+
+  /** The host and anyone let in before can walk in. A room without a host takes the first person as its host. */
+  private mayEnter(key: string): boolean {
+    const { host } = this.sql.exec<{ host: string | null }>("SELECT host FROM room").one();
+    if (host === null) this.sql.exec("UPDATE room SET host = ?", key);
+    return host === null || host === key || this.sql.exec("SELECT 1 FROM guests WHERE key = ?", key).toArray().length > 0;
+  }
+
+  /** The current host's number, or null when the room has nothing of theirs and they aren't here. */
+  private host(): number | null {
+    return this.sql.exec<{ id: number }>("SELECT people.id FROM people JOIN room ON people.key = COALESCE(room.stand_in, room.host)").toArray()[0]?.id ?? null;
+  }
+
+  private answer(id: string, yes: boolean): void {
+    const outside = this.outside();
+    const key = outside.find((c) => c.info.id === id)?.info.key;
+    if (key === undefined) return; // Someone else answered first
+    if (yes) this.sql.exec("INSERT OR IGNORE INTO guests VALUES (?)", key);
+    for (const { ws, info } of outside) {
+      if (info.key !== key) continue; // The same person may be waiting in two tabs
+      if (yes) this.enter(ws, key, info.name);
+      else this.sendAway(ws, CLOSE.refused, "Not let in");
+    }
+  }
+
+  /** Forgets someone completely, so they have to ask to come in again. */
+  private removePerson(id: number): void {
+    this.sql.exec("DELETE FROM guests WHERE key IN (SELECT key FROM people WHERE id = ?)", id);
+    this.sql.exec("DELETE FROM tasks WHERE person = ?", id);
+    this.sql.exec("DELETE FROM people WHERE id = ?", id);
+    for (const ws of this.ctx.getWebSockets()) {
+      const person = this.attachment(ws)?.person;
+      if (person === id) this.sendAway(ws, CLOSE.removed, "Removed by the host");
+      else if (person !== undefined) this.send(ws, { type: "removed", person: id });
+    }
+  }
+
+  private sendAway(ws: WebSocket, code: number, reason: string): void {
+    ws.serializeAttachment(null);
+    ws.close(code, reason);
+  }
+
+  private enter(ws: WebSocket, key: string, name: string): void {
+    this.sql.exec("UPDATE room SET stand_in = NULL WHERE host = ? AND stand_in IS NOT NULL", key); // The room's maker is back
     const known = this.sql.exec<{ id: number; name: string }>("SELECT id, name FROM people WHERE key = ?", key).toArray()[0];
     let person = known?.id;
     if (person === undefined) {
@@ -192,7 +288,6 @@ export class Room extends DurableObject {
       this.sql.exec("UPDATE people SET name = ? WHERE id = ?", name, person);
     }
     ws.serializeAttachment({ person, joinedAt: Date.now(), voice: null } satisfies Attachment);
-    this.broadcast();
   }
 
   /** Puts this connection in or out of voice. Returns false when nothing changed for the others. */
@@ -228,10 +323,11 @@ export class Room extends DurableObject {
 
   private leave(ws: WebSocket): void {
     const me = this.attachment(ws)?.person;
+    const known = ws.deserializeAttachment() !== null;
     ws.serializeAttachment(null);
-    if (me === undefined) return;
+    if (!known) return;
     // Forget people who leave nothing behind. Those with tasks stay listed as away, and a clock survives a reload.
-    if (!this.live().some((c) => c.info.person === me)) {
+    if (me !== undefined && !this.live().some((c) => c.info.person === me)) {
       this.sql.exec("DELETE FROM people WHERE id = ? AND focus IS NULL AND NOT EXISTS (SELECT 1 FROM tasks WHERE person = ?)", me, me);
     }
     this.broadcast();
@@ -248,9 +344,10 @@ export class Room extends DurableObject {
     return gone !== undefined;
   }
 
-  private sounds(): Levels {
+  /** Only the levels someone has changed. */
+  private chosenSounds(): Partial<Levels> {
     const { sounds } = this.sql.exec<{ sounds: string }>("SELECT sounds FROM room").one();
-    return fillLevels(JSON.parse(sounds) as Partial<Levels>);
+    return JSON.parse(sounds) as Partial<Levels>;
   }
 
   private play(): Play {
@@ -259,16 +356,29 @@ export class Room extends DurableObject {
   }
 
   private attachment(ws: WebSocket): Attachment | null {
-    return ws.deserializeAttachment() as Attachment | null;
+    const info = ws.deserializeAttachment() as Attachment | Outside | null;
+    return info && "person" in info ? info : null;
+  }
+
+  /** Whether a connection still answers. */
+  private answers(ws: WebSocket, joinedAt: number): boolean {
+    const lastSeen = Math.max(joinedAt, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0);
+    return Date.now() - lastSeen < STALE_MS;
+  }
+
+  /** People waiting to be let in. */
+  private outside(): { ws: WebSocket; info: Outside }[] {
+    return this.ctx.getWebSockets().flatMap((ws) => {
+      const info = ws.deserializeAttachment() as Attachment | Outside | null;
+      return info && "key" in info && this.answers(ws, info.joinedAt) ? [{ ws, info }] : [];
+    });
   }
 
   /** Connections that have joined and still answer. One person may have several tabs open. */
   private live(): { ws: WebSocket; info: Attachment }[] {
     return this.ctx.getWebSockets().flatMap((ws) => {
       const info = this.attachment(ws);
-      if (!info) return [];
-      const lastSeen = Math.max(info.joinedAt, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0);
-      return Date.now() - lastSeen < STALE_MS ? [{ ws, info }] : [];
+      return info && this.answers(ws, info.joinedAt) ? [{ ws, info }] : [];
     });
   }
 
@@ -293,12 +403,21 @@ export class Room extends DurableObject {
         focus: focus ? (JSON.parse(focus) as Focus) : { phase: "working", clock: null },
       }));
     const play = this.play();
-    const sounds = this.sounds();
     const { scene } = this.sql.exec<{ scene: SceneId }>("SELECT scene FROM room").one();
+    const sounds = levelsIn(scene, this.chosenSounds());
+    const host = this.host();
+    if (here.size > 0 && (host === null || !here.has(host)) && !this.handingOver) {
+      this.handingOver = true;
+      void this.ctx.storage.setAlarm(Date.now() + HOST_AWAY_MS);
+    }
+    const outside = this.outside();
+    const waiting = [...new Map(outside.map(({ info }) => [info.key, { id: info.id, name: info.name }])).values()];
     for (const ws of this.ctx.getWebSockets()) {
       const you = this.attachment(ws)?.person;
-      if (you !== undefined) this.send(ws, { type: "state", you, play, people, tasks, sounds, scene });
+      if (you !== undefined) this.send(ws, { type: "state", you, host, waiting, play, people, tasks, sounds, scene });
     }
+    // People outside learn nothing about the room except whether anyone is there to answer.
+    for (const { ws } of outside) this.send(ws, { type: "waiting", company: here.size > 0 });
   }
 
   private send(ws: WebSocket, message: ServerMessage): void {

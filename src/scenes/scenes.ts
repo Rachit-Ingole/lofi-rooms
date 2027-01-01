@@ -1,6 +1,12 @@
 import type { SceneId } from "../../shared/scenes.ts";
 import type { SoundId } from "../../shared/sounds.ts";
 
+export interface Spot {
+  sound: SoundId;
+  x: number;
+  y: number;
+}
+
 export interface Scene {
   id: SceneId;
   title: string;
@@ -10,7 +16,9 @@ export interface Scene {
   /** A robot vacuum that tidies the floor. */
   robot?: true;
   /** Where each sound lives in the picture, as fractions of its width and height. */
-  spots: readonly { sound: SoundId; x: number; y: number }[];
+  spots: readonly Spot[];
+  /** Out in the open, rain changes the picture. Some sounds move somewhere else, or stop if there is nowhere for them. */
+  rain?: { phone: number; spots: Partial<Record<SoundId, { x: number; y: number } | null>> };
 }
 
 export const SCENES: readonly Scene[] = [
@@ -43,6 +51,7 @@ export const SCENES: readonly Scene[] = [
       { sound: "vinyl", x: 0.82, y: 0.62 },
       { sound: "purr", x: 0.245, y: 0.735 },
     ],
+    rain: { phone: 0.06, spots: { fire: null, keyboard: { x: 0.138, y: 0.625 }, purr: { x: 0.212, y: 0.69 } } },
   },
   {
     id: "train",
@@ -59,6 +68,13 @@ export const SCENES: readonly Scene[] = [
     ],
   },
 ];
+
+/** What can be heard in a scene, and where, in this weather. */
+export function spotsIn(scene: Scene, raining: boolean): readonly Spot[] {
+  const moved = raining ? scene.rain?.spots : undefined;
+  if (!moved) return scene.spots;
+  return scene.spots.flatMap((spot) => (moved[spot.sound] === null ? [] : [{ ...spot, ...moved[spot.sound] }]));
+}
 
 /** The scene of the last room you were in, shown until the next room says which one it has. */
 export function savedScene(): Scene {

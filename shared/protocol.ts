@@ -1,5 +1,6 @@
 import { LONGEST_COUNT, LONGEST_TIMER, MINUTE, type Focus, type FocusChange } from "./focus.ts";
 import type { Play } from "./playback.ts";
+import { PLAYLIST } from "./playlist.ts";
 import { isSceneId, type SceneId } from "./scenes.ts";
 import { isSoundId, type Levels, type SoundId } from "./sounds.ts";
 
@@ -10,6 +11,8 @@ export const LIMITS = {
   tasksPerPerson: 30,
   peopleHere: 25,
   peopleSaved: 200,
+  /** People outside at once, asking to come in. */
+  waiting: 10,
   messageBytes: 2048,
   /** Everyone in voice sends their voice to everyone else, so this keeps upload speeds reasonable. */
   voice: 8,
@@ -24,7 +27,7 @@ export const HEARTBEAT = "hb";
 export const HEARTBEAT_REPLY = "hb-ok";
 
 /** WebSocket close codes the page treats as final, so it doesn't try to reconnect. */
-export const CLOSE = { noSuchRoom: 4404, full: 4429 } as const;
+export const CLOSE = { noSuchRoom: 4404, full: 4429, refused: 4401, removed: 4403 } as const;
 
 export interface Voice {
   /** Picked by the browser each time it joins voice. Names one end of a call. */
@@ -42,6 +45,12 @@ export interface Person {
   /** Null when they aren't in voice. */
   voice: Voice | null;
   focus: Focus;
+}
+
+/** Someone outside the room, asking to come in. */
+export interface Visitor {
+  id: string;
+  name: string;
 }
 
 export interface Task {
@@ -66,17 +75,28 @@ export type ClientMessage =
   | ({ type: "focus" } & FocusChange)
   /** `from` is the startedAt of the song being skipped, so two people skipping at once skip one song. */
   | { type: "skip"; from: number }
+  /** Starts a song from the beginning for everyone. `track` is its place in the playlist. */
+  | { type: "pick"; track: number }
   /** Keeps playing the same song for everyone, or goes back to playing them all. */
   | { type: "repeat"; on: boolean }
   /** Changes the scene for everyone. */
   | { type: "scene"; id: SceneId }
+  /** Lets someone in from the waiting room, or turns them away. */
+  | { type: "answer"; id: string; yes: boolean }
+  /** Takes someone out of the room. Only the host can. */
+  | { type: "remove-person"; id: number }
   /** Joins voice, or updates mute and deafen. */
   | { type: "voice"; voice: Voice | null }
   /** Passed on unread to another browser in voice, to set up a direct call. */
   | { type: "signal"; to: string; data: string };
 
 export type ServerMessage =
-  | { type: "state"; you: number; play: Play; people: Person[]; tasks: Task[]; sounds: Levels; scene: SceneId }
+  /** `host` is null for a moment when the host has just left. */
+  | { type: "state"; you: number; host: number | null; waiting: Visitor[]; play: Play; people: Person[]; tasks: Task[]; sounds: Levels; scene: SceneId }
+  /** You're outside. `company` says whether anyone is inside to let you in. */
+  | { type: "waiting"; company: boolean }
+  /** The host took this person out, so end any call with them straight away. */
+  | { type: "removed"; person: number }
   | { type: "clock"; sentAt: number; now: number }
   | { type: "signal"; from: string; data: string }
   /** The room took this browser out of voice. */
@@ -90,6 +110,8 @@ function text(value: unknown, max: number): string | null {
 }
 
 const within = (value: unknown, min: number, max: number): value is number => typeof value === "number" && value >= min && value <= max;
+
+export const isKey = (value: unknown): value is string => typeof value === "string" && /^[a-zA-Z0-9-]{16,64}$/.test(value);
 
 const shortId = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{16}$/.test(value);
 
@@ -107,8 +129,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   switch (m.type) {
     case "join": {
       const name = text(m.name, LIMITS.name);
-      const key = typeof m.key === "string" && /^[a-zA-Z0-9-]{16,64}$/.test(m.key) ? m.key : null;
-      return name && key ? { type: "join", key, name } : null;
+      return name && isKey(m.key) ? { type: "join", key: m.key, name } : null;
     }
     case "add": {
       const task = text(m.text, LIMITS.task);
@@ -137,10 +158,16 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     }
     case "skip":
       return Number.isFinite(m.from) ? { type: "skip", from: m.from as number } : null;
+    case "pick":
+      return Number.isInteger(m.track) && within(m.track, 0, PLAYLIST.length - 1) ? { type: "pick", track: m.track } : null;
     case "repeat":
       return typeof m.on === "boolean" ? { type: "repeat", on: m.on } : null;
     case "scene":
       return isSceneId(m.id) ? { type: "scene", id: m.id } : null;
+    case "answer":
+      return shortId(m.id) && typeof m.yes === "boolean" ? { type: "answer", id: m.id, yes: m.yes } : null;
+    case "remove-person":
+      return Number.isSafeInteger(m.id) ? { type: "remove-person", id: m.id as number } : null;
     case "clock":
       return Number.isFinite(m.sentAt) ? { type: "clock", sentAt: m.sentAt as number } : null;
     case "voice": {

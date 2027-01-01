@@ -18,6 +18,10 @@ const CLOSE_ENOUGH_S = 0.02;
 const MAX_NUDGE = 0.03;
 /** How long to leave the audio alone after a jump, while it gets going again. */
 const SETTLE_MS = 500;
+/** Without music on, new songs only download while someone has used the page this recently. */
+const NEARBY_MS = 60_000;
+
+const USED = ["pointermove", "pointerdown", "keydown", "focus"] as const;
 
 /**
  * Plays whatever the room is playing, at the room's position.
@@ -34,6 +38,7 @@ export class RoomPlayer {
   private current: Play | null = null;
   private wanted = false;
   private settleUntil = 0;
+  private usedAt = performance.now();
   private view: PlayerView = { track: null, startedAt: null, ready: false, playing: false, failed: false };
   private timer: number;
   private closed = false;
@@ -45,7 +50,12 @@ export class RoomPlayer {
     this.audio.preservesPitch = true;
     this.audio.addEventListener("ended", this.tick);
     this.timer = window.setInterval(this.tick, TICK_MS);
+    for (const event of USED) window.addEventListener(event, this.used, { passive: true });
   }
+
+  private used = (): void => {
+    this.usedAt = performance.now();
+  };
 
   setPlay(play: Play): void {
     this.play = play;
@@ -71,6 +81,7 @@ export class RoomPlayer {
   close(): void {
     this.closed = true;
     clearInterval(this.timer);
+    for (const event of USED) window.removeEventListener(event, this.used);
     this.audio.pause();
     this.audio.removeAttribute("src");
     for (const { url } of this.files.values()) if (url) URL.revokeObjectURL(url);
@@ -83,11 +94,12 @@ export class RoomPlayer {
     this.current = playAt(this.play, now, PLAYLIST);
     const { track, startedAt } = this.current;
 
-    this.load(track);
+    if (this.wanted || performance.now() - this.usedAt < NEARBY_MS) this.load(track);
     const url = this.files.get(track)?.url;
     if (url) {
       const next = (track + 1) % PLAYLIST.length;
-      this.load(next);
+      // The next song waits until someone is listening, so just opening a room stays light.
+      if (this.wanted && !this.play.repeat) this.load(next);
       this.forgetAllBut(track, next);
       if (this.loaded !== track) {
         this.audio.src = url;
