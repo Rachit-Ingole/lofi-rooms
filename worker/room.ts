@@ -36,6 +36,8 @@ interface Outside {
 const STALE_MS = 150_000;
 /** How long the host can be gone before someone else takes over. Long enough for a reload or a dropped connection. */
 const HOST_AWAY_MS = 20_000;
+/** A room nobody opens for this long is deleted. */
+export const KEEP_MS = 30 * 24 * 60 * 60_000;
 /** Each connection may send a burst of this many messages, refilled at this rate. */
 const BURST = 20;
 const PER_SECOND = 2;
@@ -44,8 +46,10 @@ const SIGNAL_BURST = 100;
 const SIGNALS_PER_SECOND = 10;
 
 /**
- * One study room. It uses hibernating WebSockets and no timers, so an idle room costs nothing,
- * and it only writes to storage when somebody changes something.
+ * One study room. It uses hibernating WebSockets and no running timers, so an idle room costs nothing,
+ * and it only writes to storage when somebody comes, goes or changes something.
+ *
+ * An alarm is always set. It hands over the host soon after they leave, and otherwise checks whether the room is still used.
  */
 export class Room extends DurableObject {
   private sql = this.ctx.storage.sql;
@@ -57,7 +61,7 @@ export class Room extends DurableObject {
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
     this.created = this.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'room'").toArray().length > 0;
-    if (this.created) this.upgrade();
+    if (this.created && this.upgrade()) void ctx.storage.setAlarm(Date.now() + KEEP_MS);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(HEARTBEAT, HEARTBEAT_REPLY));
   }
 
@@ -74,11 +78,12 @@ export class Room extends DurableObject {
       this.upgrade();
       this.sql.exec("UPDATE room SET host = ?", host);
     });
+    void this.ctx.storage.setAlarm(Date.now() + KEEP_MS);
     this.created = true;
   }
 
-  /** Adds what newer versions of the site need, so rooms made earlier keep working. */
-  private upgrade(): void {
+  /** Adds what newer versions of the site need, so rooms made earlier keep working. Returns true if the room had no alarm yet. */
+  private upgrade(): boolean {
     const has = new Set(this.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('room')").toArray().map((c) => c.name));
     if (!has.has("sounds")) {
       this.sql.exec("ALTER TABLE tasks ADD COLUMN note TEXT NOT NULL DEFAULT ''");
@@ -93,6 +98,10 @@ export class Room extends DurableObject {
       this.sql.exec("CREATE TABLE guests (key TEXT PRIMARY KEY)"); // Everyone who has been let in
       this.sql.exec("INSERT OR IGNORE INTO guests SELECT key FROM people");
     }
+    if (has.has("used_at")) return false;
+    this.sql.exec("ALTER TABLE room ADD COLUMN used_at INTEGER NOT NULL DEFAULT 0"); // When someone last came in or the last person left
+    this.markUsed();
+    return true;
   }
 
   override async fetch(_request: Request): Promise<Response> {
@@ -142,12 +151,31 @@ export class Room extends DurableObject {
     this.leave(ws);
   }
 
-  /** The host has been away for a while, so whoever has been here longest takes over. */
   override async alarm(): Promise<void> {
     this.handingOver = false;
+    if (!this.created) return;
+    if (this.live().length > 0) {
+      this.markUsed();
+      this.handOver();
+    }
+    const { used_at } = this.sql.exec<{ used_at: number }>("SELECT used_at FROM room").one();
+    if (Date.now() < used_at + KEEP_MS) return this.ctx.storage.setAlarm(used_at + KEEP_MS);
+
+    this.created = false;
+    for (const ws of this.ctx.getWebSockets()) this.sendAway(ws, CLOSE.noSuchRoom, "No such room"); // Anyone still waiting outside
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+
+  private markUsed(): void {
+    this.sql.exec("UPDATE room SET used_at = ?", Date.now());
+  }
+
+  /** When the host has been away for a while, whoever has been here longest takes over. */
+  private handOver(): void {
     const live = this.live();
     const host = this.host();
-    if (live.length === 0 || live.some((c) => c.info.person === host)) return;
+    if (live.some((c) => c.info.person === host)) return;
     const next = live.reduce((a, b) => (b.info.joinedAt < a.info.joinedAt ? b : a)).info.person;
     this.sql.exec("UPDATE room SET stand_in = (SELECT key FROM people WHERE id = ?)", next);
     this.broadcast();
@@ -288,6 +316,7 @@ export class Room extends DurableObject {
       this.sql.exec("UPDATE people SET name = ? WHERE id = ?", name, person);
     }
     ws.serializeAttachment({ person, joinedAt: Date.now(), voice: null } satisfies Attachment);
+    this.markUsed();
   }
 
   /** Puts this connection in or out of voice. Returns false when nothing changed for the others. */
@@ -325,7 +354,8 @@ export class Room extends DurableObject {
     const me = this.attachment(ws)?.person;
     const known = ws.deserializeAttachment() !== null;
     ws.serializeAttachment(null);
-    if (!known) return;
+    if (!known || !this.created) return;
+    if (me !== undefined && this.live().length === 0) this.markUsed();
     // Forget people who leave nothing behind. Those with tasks stay listed as away, and a clock survives a reload.
     if (me !== undefined && !this.live().some((c) => c.info.person === me)) {
       this.sql.exec("DELETE FROM people WHERE id = ? AND focus IS NULL AND NOT EXISTS (SELECT 1 FROM tasks WHERE person = ?)", me, me);

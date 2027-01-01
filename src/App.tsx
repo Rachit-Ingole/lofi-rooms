@@ -46,7 +46,7 @@ export function MissingRoom() {
     <main className="cover">
       <div className="card">
         <h1>This room doesn’t exist</h1>
-        <p>Check the link with whoever sent it, or start a room of your own.</p>
+        <p>Check the link with whoever sent it, or start a room of your own. Rooms are deleted when nobody opens them for 30 days.</p>
         <CreateRoom />
       </div>
     </main>
@@ -61,7 +61,12 @@ function CreateRoom() {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch("/api/rooms", { method: "POST", body: JSON.stringify({ key: personKey() }) }) // Makes this browser the host;
+      const response = await fetch("/api/rooms", { method: "POST", body: JSON.stringify({ key: personKey() }) }); // Makes this browser the host
+      if (response.status === 429) {
+        setError("You’ve made a lot of rooms in a short time. Wait a minute, then try again.");
+        setBusy(false);
+        return;
+      }
       if (!response.ok) throw new Error(String(response.status));
       const { id } = (await response.json()) as { id: string };
       location.assign(`/r/${id}`);

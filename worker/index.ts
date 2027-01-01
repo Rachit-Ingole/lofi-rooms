@@ -8,12 +8,28 @@ function newRoomId(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => ALPHABET[b % 32]).join("");
 }
 
+/** Who to count a request against. People with IPv6 have a whole block of addresses, so count the block. */
+export function visitor(request: Request): string | null {
+  const ip = request.headers.get("CF-Connecting-IP");
+  if (!ip?.includes(":")) return ip;
+  const [start = "", end] = ip.split("::");
+  const groups = start.split(":");
+  if (end !== undefined) while (groups.length < 4) groups.push("0");
+  return groups.slice(0, 4).join(":");
+}
+
+async function tooMany(limit: RateLimit, request: Request): Promise<boolean> {
+  const key = visitor(request);
+  return key !== null && !(await limit.limit({ key })).success;
+}
+
 export default {
-  async fetch(request, _env, ctx): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
     const { pathname } = new URL(request.url);
 
     if (pathname === "/api/rooms") {
       if (request.method !== "POST") return new Response("Use POST", { status: 405, headers: { Allow: "POST" } });
+      if (await tooMany(env.NEW_ROOMS, request)) return Response.json({ error: "too-many" }, { status: 429 });
       const id = newRoomId();
       const { key } = await request.json<{ key?: unknown }>().catch(() => ({ key: null }));
       try {
@@ -29,9 +45,10 @@ export default {
     const id = pathname.match(/^\/api\/rooms\/([^/]+)\/ws$/)?.[1];
     if (id && ROOM_ID.test(id)) {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
+      if (await tooMany(env.CONNECTIONS, request)) return new Response("Too many connections", { status: 429 });
       return ctx.exports.Room.getByName(id).fetch(request);
     }
 
     return new Response("Not found", { status: 404 });
   },
-} satisfies ExportedHandler;
+} satisfies ExportedHandler<Cloudflare.Env>;

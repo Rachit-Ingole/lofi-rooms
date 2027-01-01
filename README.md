@@ -26,7 +26,7 @@ Open the address it prints. To try a room with two people on one computer, open 
 
 ## How it works
 
-- `worker/room.ts` is the room. Each room is its own Durable Object, which stores the tasks, timers, background sound levels and when the current song started. It sleeps when nobody is doing anything.
+- `worker/room.ts` is the room. Each room is its own Durable Object, which stores the tasks, timers, background sound levels and when the current song started. It sleeps when nobody is doing anything, and deletes itself when nobody opens it for 30 days.
 - New people wait outside until someone in the room lets them in (`src/Door.tsx`). The room remembers them by a private key their browser keeps, so there are no accounts. Whoever made the room is its host and can remove people. If they leave, whoever has been there longest stands in for them.
 - `shared/playback.ts` works out which song is on, and since when. The room and every browser use the same function.
 - `src/player.ts` keeps the music in sync. It downloads each song whole before playing it, because Cloudflare's static files can't be started from the middle.
@@ -38,6 +38,7 @@ Open the address it prints. To try a room with two people on one computer, open 
 - `src/People.tsx` is the list of people and their tasks, and `src/Timer.tsx` is the timer, stopwatch and break status.
 - `src/Dock.tsx` is the floating bar with its song, sound and scene panels.
 - `src/scenes/pace.ts` draws a smaller picture on computers that can't keep up. `public/_headers` tells browsers how long to keep files.
+- `cloudflare.config.ts` limits how often one visitor can make rooms or connect, so nobody can use up the free daily limit.
 
 ## Changing the music
 

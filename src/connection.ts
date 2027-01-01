@@ -84,6 +84,8 @@ export class RoomConnection {
   ) {
     this.connect();
     window.addEventListener("online", this.reconnectNow);
+    window.addEventListener("pagehide", this.pageLeft);
+    window.addEventListener("pageshow", this.reconnectNow);
   }
 
   /** The room's clock in ms, or null until it has been measured. */
@@ -96,6 +98,8 @@ export class RoomConnection {
   close(): void {
     this.closed = true;
     window.removeEventListener("online", this.reconnectNow);
+    window.removeEventListener("pagehide", this.pageLeft);
+    window.removeEventListener("pageshow", this.reconnectNow);
     this.stopTimers();
     this.ws?.close();
   }
@@ -198,6 +202,11 @@ export class RoomConnection {
     if (this.ws || this.closed || this.snapshot.status !== "lost") return;
     clearTimeout(this.retry);
     this.connect();
+  };
+
+  /** Browsers may keep a page frozen for the Back button, with its connection open, so friends would still see this person here. */
+  private pageLeft = (): void => {
+    if (this.ws) this.drop(this.ws);
   };
 
   private stopTimers(): void {
