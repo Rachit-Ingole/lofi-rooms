@@ -7,6 +7,17 @@
 - New people wait until someone inside lets them in
 - Rooms are deleted when nobody opens them for 30 days
 
+- Free, with no ads. Tips are optional
+- Works in recent desktop and mobile browsers
+- Useful for group study, revision with friends, remote co-working and body doubling
+
+## How it works
+
+1. Open https://lofirooms.online and choose Create a room.
+2. Type a name, then copy the invite link and send it to friends.
+3. Let them in when they arrive.
+4. Press play. Music, tasks, timers and background sounds are shared by everyone in the room.
+
 ## Pages
 
 - [Create a room](https://lofirooms.online/)

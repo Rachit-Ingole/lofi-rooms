@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PLAYLIST } from "../shared/playlist.ts";
 import { LIMITS } from "../shared/protocol.ts";
 import { mixer, useRaining } from "./ambience/mixer.ts";
-import { MissingRoom } from "./App.tsx";
+import { MissingRoom } from "./RoomPage.tsx";
 import { RoomConnection, type Snapshot } from "./connection.ts";
 import { Dock } from "./Dock.tsx";
 import { Door, Outside } from "./Door.tsx";

@@ -13,5 +13,7 @@
   Cache-Control: public, max-age=2592000
 /sounds/*
   Cache-Control: public, max-age=3600, stale-while-revalidate=604800
+/shelf/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=604800
 /scenes/*
   Cache-Control: public, max-age=3600, stale-while-revalidate=604800

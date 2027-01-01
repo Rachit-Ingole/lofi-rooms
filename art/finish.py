@@ -7,8 +7,8 @@ LEVELS = dict(sky=1.0, lamp=1.0, screen=1.0, fairy=1.0, lantern=1.0, city=1.0)
 
 
 def load(path):
-    z = np.load(path)
-    get = lambda key: next(z[k] for k in z.files if k.endswith(key))
+    z = path if isinstance(path, dict) else np.load(path)
+    get = lambda key: next(z[k] for k in z if k.endswith(key))
     rgb = lambda key: np.dstack([get(f"{key}.{c}") for c in "RGB"])
     return z, get, rgb
 
@@ -24,7 +24,7 @@ def tone(x, exposure=1.0):
     return np.where(y <= 0.0031308, y * 12.92, 1.055 * np.power(np.maximum(y, 1e-6), 1 / 2.4) - 0.055)
 
 
-def ink(get, h, w):
+def ink(get, h, w, near=8):
     """Lines where shapes meet or surfaces turn, like a drawing."""
     n = np.dstack([get(f"normal.{c}") for c in "XYZ"])
     d = np.log(np.clip(get("depth.V"), 0.1, 100))
@@ -39,7 +39,7 @@ def ink(get, h, w):
     line = np.maximum(line, other * 0.75)
     soft = np.where(np.isin(np.round(ids), (40, 42)), 0.0, np.where(np.round(ids) == 41, 0.45, 1.0))  # Grass and pine needles are too fine to outline
     line = line * np.maximum(soft, np.roll(soft, 1, 0) * 0.5)
-    far = np.clip((d - np.log(8)) / 0.5, 0, 1)  # The world outside has no ink
+    far = np.clip((d - np.log(near)) / 0.5, 0, 1)  # The world outside has no ink
     return line * (1 - far)
 
 

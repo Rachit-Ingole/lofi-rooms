@@ -3,39 +3,51 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Free study rooms with lofi music, rain sounds, shared tasks, timers and voice chat. Send your friends a link and study together." />
+    <meta name="description" content="Free online study rooms for friends. Hear the same lofi song at the same moment, see each other’s tasks, and talk by voice. No account needed." />
     <meta name="theme-color" content="#17152a" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <meta property="og:site_name" content="Lofi Rooms" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Lofi Rooms: study with friends to lofi music" />
-    <meta property="og:description" content="Same song, same moment, and everyone’s tasks in view. Free, with no account needed." />
+    <meta property="og:description" content="Make a room and send the link. Same song, same moment, and everyone’s tasks in view. Free, with no account to make." />
     <meta property="og:image" content="https://lofirooms.online/share.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="An illustrated study room at night, with a girl at her desk by a rainy window" />
+    <meta property="og:image:alt" content="A giant orange cat in headphones asleep on a windowsill at dusk, with a tiny lit village on its back" />
     <meta name="twitter:card" content="summary_large_image" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "Lofi Rooms",
-        "url": "https://lofirooms.online/",
-        "image": "https://lofirooms.online/share.jpg",
-        "description": "Free online study rooms where friends hear the same lofi music in sync, share tasks and timers, and talk by voice.",
-        "applicationCategory": "ProductivityApplication",
-        "operatingSystem": "Any",
-        "browserRequirements": "Requires JavaScript and WebGL 2",
-        "isAccessibleForFree": true,
-        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" }
+        "@graph": [
+          { "@type": "WebSite", "@id": "https://lofirooms.online/#site", "name": "Lofi Rooms", "alternateName": ["LofiRooms", "lofirooms.online"], "url": "https://lofirooms.online/", "inLanguage": "en" },
+          {
+            "@type": "WebApplication",
+            "@id": "https://lofirooms.online/#app",
+            "name": "Lofi Rooms",
+            "url": "https://lofirooms.online/",
+            "image": "https://lofirooms.online/share.jpg",
+            "description": "Free online study rooms where friends hear the same lofi music in sync, share tasks and timers, and talk by voice.",
+            "featureList": ["Lofi music that plays in sync for everyone in the room", "Task lists everyone can see", "Study timer, stopwatch and break status", "Voice chat for up to 8 people", "Emoji reactions", "Waiting room, so only people you let in can join", "Three animated scenes with rain, thunder, campfire and other sounds"],
+            "applicationCategory": "EducationalApplication",
+            "operatingSystem": "Any",
+            "browserRequirements": "Requires JavaScript and WebGL 2",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" }
+          }
+        ]
       }
+    </script>
+    <script>
+      // The front page's picture is asked for right away, instead of after the app has loaded. Rooms don't need it.
+      if (location.pathname === "/") document.head.append(Object.assign(document.createElement("link"), { rel: "preload", as: "image", fetchPriority: "high", imageSrcset: "/shelf/hero-small.webp 1280w, /shelf/hero.webp 1920w", imageSizes: "(max-width: 860px) 100vw, max(100vw, 142vh)" }));
     </script>
     <style>
       html { background: #17152a; }
       .first { max-width: 34rem; margin: 12vh auto 0; padding: 0 24px; color: #f4efe6; font: 1.0625rem/1.55 system-ui, sans-serif; animation: first 0.4s 1.5s both; }
       .first > * { margin: 0 0 16px; }
       .first h1 { font-size: 1.75rem; line-height: 1.2; }
+      .first h2 { font-size: 1.25rem; }
       .first ul { padding-left: 20px; list-style: disc; }
       .first a { color: #ffb35c; }
       @keyframes first { from { opacity: 0; } }
@@ -48,13 +60,16 @@
       <div class="first">
         <h1>Lofi Rooms: study with friends to lofi music</h1>
         <p>Lofi Rooms is a free website for studying online with friends. One person creates a room and sends the link. Everyone in it hears the same lofi song at the same moment, sees each other’s tasks and timers, and can talk by voice.</p>
+        <h2>What you can do in a room</h2>
         <ul>
-          <li>No account and nothing to install</li>
-          <li>16 lofi songs that play in step for everyone</li>
-          <li>Three animated scenes, with sounds such as rain and a crackling fire</li>
-          <li>Up to 25 people in a room, and up to 8 in voice chat</li>
-          <li>New people wait until someone inside lets them in</li>
+          <li>Hear the same second of the same song. There are 16 lofi songs, and play, skip and repeat work for the whole room.</li>
+          <li>See what everyone’s working on. Each person has a task list the others can see.</li>
+          <li>Set a study timer or stopwatch, and show when you’re on a break.</li>
+          <li>Talk by voice, with up to 8 people at once, or send an emoji reaction.</li>
+          <li>Choose one of three animated scenes and add sounds such as rain, thunder and a crackling fire.</li>
+          <li>Decide who comes in. New people wait until someone inside lets them in.</li>
         </ul>
+        <p>Up to 25 people fit in a room. There’s no account to make and nothing to install.</p>
         <noscript><p>Creating or joining a room needs JavaScript.</p></noscript>
         <p><a href="/about">About Lofi Rooms</a> · <a href="/privacy">Privacy</a></p>
       </div>

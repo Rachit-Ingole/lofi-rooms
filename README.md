@@ -38,6 +38,7 @@ Open the address it prints. To try a room with two people on one computer, open 
 - `src/People.tsx` is the list of people and their tasks, `src/Timer.tsx` is the timer, stopwatch and break status, and `src/Reactions.tsx` is the emojis people send each other, which are never saved.
 - `src/Dock.tsx` is the floating bar with its song, sound and scene panels.
 - `src/scenes/pace.ts` draws a smaller picture on computers that can't keep up. `public/_headers` tells browsers how long to keep files.
+- `src/landing/` is the front page. `Shelf.tsx` lays out one level of the shelf and plays the parts that move, `Dust.tsx` draws the leaves, fireflies and petals, and rooms never download any of it.
 - `about.html` and `privacy.html` are plain pages that search engines and AI tools can read. Keep them true when the site changes, along with `public/llms.txt`.
 - `cloudflare.config.ts` limits how often one visitor can make rooms or connect, so nobody can use up the free daily limit.
 
@@ -61,6 +62,11 @@ You need Blender 5.1, and Python with `numpy`, `opencv-python` and `pillow`.
 If you move something, its position in `src/scenes/scenes.ts` and at the top of `src/scenes/study/shader.ts` may need to follow. The render prints the new positions as `ANCHOR` lines.
 
 The campsite has a second version for rain, `art/campsite_rain.py`, with the fire out and everyone in the tent. Render and pack it like a scene, and the page fades between the two.
+
+The front page has its own folder, `art/landing`, with one file for each level of the shelf.
+
+1. Render a level and its moving parts with `sh art/landing/make.sh out record`. Leave the name out to render all of them, which takes about half an hour.
+2. Run `python art/landing/pack.py out record` to paint them and make the files in `public/shelf`. It also writes `src/landing/art.json`, which tells the page where the moving parts go.
 
 ## Licence
 

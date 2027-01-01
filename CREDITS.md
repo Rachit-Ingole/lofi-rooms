@@ -8,6 +8,7 @@ Every song and artwork in this project, with its licence and the date that was c
 |---|---|---|---|---|
 | Rainy study, with its city and robot vacuum | Made for this project | `art/`, built and rendered in Blender | MIT, same as the code | 2026-12-31 |
 | Sunset campsite, with its lake and mountains | Made for this project | `art/`, built and rendered in Blender | MIT, same as the code | 2026-12-31 |
+| Front page shelf, with its animals | Made for this project | `art/landing/`, built and rendered in Blender, then painted by `cel.py` | MIT, same as the code | 2027-01-01 |
 | Night train, with the scenery outside | Made for this project | `art/`, built and rendered in Blender | MIT, same as the code | 2026-12-31 |
 
 ## Music

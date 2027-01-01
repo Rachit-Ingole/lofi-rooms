@@ -10,6 +10,8 @@ import kit
 name, out, width, samples = sys.argv[sys.argv.index("--") + 1:][:4]
 t0 = time.time()
 kit.reset()
+folder, name = os.path.split(name)  # The landing page has its own folder
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), folder))
 scene = importlib.import_module(name)
 scene.build()
 s = bpy.context.scene
@@ -51,7 +53,7 @@ for g in GROUPS:
     ng.links.new(rl.outputs[f"Combined_{g}"], d.inputs["Image"])
     ng.links.new(rl.outputs["Denoising Albedo"], d.inputs["Albedo"]); ng.links.new(rl.outputs["Denoising Normal"], d.inputs["Normal"])
     save(g, "RGBA", d.outputs[0])
-save("cover", "FLOAT", rl.outputs["Alpha"]); save("normal", "VECTOR", rl.outputs["Normal"]); save("depth", "FLOAT", rl.outputs["Depth"]); save("ids", "FLOAT", rl.outputs["Object Index"])
+save("albedo", "RGBA", rl.outputs["Denoising Albedo"]); save("cover", "FLOAT", rl.outputs["Alpha"]); save("normal", "VECTOR", rl.outputs["Normal"]); save("depth", "FLOAT", rl.outputs["Depth"]); save("ids", "FLOAT", rl.outputs["Object Index"])
 s.render.filepath = os.path.join(out, name + "-raw.png")
 print("BUILT", len(bpy.data.objects), round(time.time() - t0, 1)); t0 = time.time()
 bpy.ops.render.render(write_still=True)
